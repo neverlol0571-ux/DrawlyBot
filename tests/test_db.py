@@ -115,6 +115,15 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(sorted(number for number, _ in results), list(range(1, 9)))
         self.assertEqual(self.db.participant_count(self.gid), 8)
 
+    def test_scheduled_close_is_persisted_only_for_open_giveaway(self):
+        self.assertTrue(self.db.set_scheduled_close(self.gid, "2026-12-20 16:30:00"))
+        saved = self.db.get_giveaway_by_id(self.gid)
+        self.assertEqual(saved["scheduled_close_at"], "2026-12-20 16:30:00")
+        self.assertFalse(self.db.set_scheduled_close(999999, "2026-12-20 16:30:00"))
+        self.assertTrue(self.db.mark_close_reminder_sent(self.gid, 60))
+        self.assertFalse(self.db.mark_close_reminder_sent(self.gid, 60))
+        self.assertTrue(self.db.mark_close_reminder_sent(self.gid, 10))
+
     def test_closed_giveaway_rejects_registration(self):
         self.assertTrue(self.db.close_giveaway(self.gid))
         self.assertEqual(self.db.join(self.gid, 999, "x", "X"), (None, "closed"))
