@@ -43,6 +43,15 @@ CREATE TABLE IF NOT EXISTS public_announcement_outbox (
  next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  last_error TEXT, sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS channel_announcement_outbox (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
+ chat_id TEXT NOT NULL, message TEXT NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_error TEXT, sent_at TEXT,
+ UNIQUE(giveaway_id, chat_id)
+);
 CREATE TABLE IF NOT EXISTS winner_notification_outbox (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
@@ -266,7 +275,7 @@ class Database:
             return con.execute("SELECT * FROM participants WHERE giveaway_id=? ORDER BY entry_number",
                                (giveaway_id,)).fetchall()
 
-    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None, winner_message=None):
+    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None, winner_message=None, public_chat_ids=None):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
             current = con.execute("SELECT status,winner_count FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
@@ -284,9 +293,14 @@ class Database:
                             (giveaway_id, participant_id, place))
             con.execute("UPDATE giveaways SET status='finished',finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='drawing'",
                         (giveaway_id,))
-            if public_chat_id and public_message:
-                con.execute("""INSERT INTO public_announcement_outbox(giveaway_id,chat_id,message)
-                    VALUES(?,?,?)""", (giveaway_id, str(public_chat_id), public_message))
+            if public_message:
+                channels = list(dict.fromkeys(
+                    [str(value) for value in (public_chat_ids or []) if str(value).strip()]
+                    + ([str(public_chat_id)] if public_chat_id else [])
+                ))
+                con.executemany("""INSERT OR IGNORE INTO channel_announcement_outbox
+                    (giveaway_id,chat_id,message) VALUES(?,?,?)""",
+                    [(giveaway_id, chat_id, public_message) for chat_id in channels])
             if winner_message:
                 con.executemany("""INSERT INTO winner_notification_outbox
                     (giveaway_id,participant_id,telegram_id,message) VALUES(?,?,?,?)""",
@@ -296,6 +310,32 @@ class Database:
                          WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,))])
             return con.execute("""SELECT p.*, w.place FROM winners w JOIN participants p ON p.id=w.participant_id
                 WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,)).fetchall()
+
+    def pending_channel_announcements(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM channel_announcement_outbox
+                WHERE sent_at IS NULL AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY id""").fetchall()
+
+    def mark_channel_announcement_sent(self, announcement_id):
+        with self.connect() as con:
+            cur = con.execute("""UPDATE channel_announcement_outbox SET sent_at=CURRENT_TIMESTAMP,
+                last_error=NULL WHERE id=? AND sent_at IS NULL""", (announcement_id,))
+            return cur.rowcount == 1
+
+    def retry_channel_announcement(self, announcement_id, error, delay_seconds=None):
+        with self.connect() as con:
+            row = con.execute("""SELECT attempts FROM channel_announcement_outbox
+                WHERE id=? AND sent_at IS NULL""", (announcement_id,)).fetchone()
+            if not row:
+                return False
+            attempts = row["attempts"] + 1
+            backoff = min(3600, 2 ** min(attempts, 11))
+            delay = backoff if delay_seconds is None else max(1, min(3600, int(delay_seconds)))
+            cur = con.execute("""UPDATE channel_announcement_outbox SET attempts=?,
+                last_error=?, next_attempt_at=datetime('now', '+' || ? || ' seconds')
+                WHERE id=? AND sent_at IS NULL""",
+                (attempts, str(error)[:1000], delay, announcement_id))
+            return cur.rowcount == 1
 
     def pending_winner_notifications(self):
         with self.connect() as con:
