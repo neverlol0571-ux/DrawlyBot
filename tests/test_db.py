@@ -217,6 +217,20 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(self.db.retry_channel_announcement(pending[0]["id"], "temporary error", 60))
         self.assertTrue(self.db.mark_channel_announcement_sent(pending[1]["id"]))
 
+    def test_scheduled_channel_messages_are_durable_and_idempotent(self):
+        self.assertTrue(self.db.enqueue_channel_message(self.gid, "@drawly", "reminder_10", "10 minutes left"))
+        self.assertFalse(self.db.enqueue_channel_message(self.gid, "@drawly", "reminder_10", "duplicate"))
+        pending = self.db.pending_channel_messages()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["message"], "10 minutes left")
+        self.assertTrue(self.db.retry_channel_message(pending[0]["id"], "temporary error", 60))
+        self.assertEqual(len(self.db.pending_channel_messages()), 0)
+        with self.db.connect() as con:
+            con.execute("UPDATE channel_message_outbox SET next_attempt_at=datetime('now','-1 second')")
+        self.assertEqual(len(self.db.pending_channel_messages()), 1)
+        self.assertTrue(self.db.mark_channel_message_sent(pending[0]["id"]))
+        self.assertEqual(len(self.db.pending_channel_messages()), 0)
+
     def test_public_announcement_is_saved_with_winner_result(self):
         self.db.join(self.gid, 123, "winner", "Winner")
         participant_id = self.db.participants(self.gid)[0]["id"]
