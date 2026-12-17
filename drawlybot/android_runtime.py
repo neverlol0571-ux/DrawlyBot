@@ -23,6 +23,8 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
         if config.developer_id <= 0 or config.client_id <= 0 or config.developer_id == config.client_id:
             raise ValueError("Нужны два разных корректных Telegram ID")
         instance = DrawlyBot(config)
+        # Verify the token and Telegram connectivity before reporting a successful start.
+        instance.bot.get_me()
         _instance = instance
         _last_error = None
 
