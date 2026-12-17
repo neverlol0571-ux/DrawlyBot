@@ -1,4 +1,5 @@
 """Android entrypoint for the embedded Chaquopy runtime."""
+import json
 import threading
 from .bot import DrawlyBot
 from .config import Config
@@ -70,3 +71,11 @@ def runtime_status():
         if _thread is not None and _thread.is_alive():
             return "running"
         return "stopped"
+
+
+def runtime_stats_json():
+    with _lock:
+        instance = _instance
+    if instance is None:
+        return json.dumps({"users": 0, "entries": 0, "giveaways": 0, "open": 0, "active": 0})
+    return json.dumps(instance.db.stats(), ensure_ascii=False)
