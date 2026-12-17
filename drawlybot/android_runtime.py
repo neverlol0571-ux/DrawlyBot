@@ -1,0 +1,57 @@
+"""Android entrypoint for the embedded Chaquopy runtime."""
+import threading
+from .bot import DrawlyBot
+from .config import Config
+
+_lock = threading.RLock()
+_instance = None
+_thread = None
+_last_error = None
+
+
+def start_bot(token, developer_id, client_id, client_username, public_channel, database_path):
+    global _instance, _thread, _last_error
+    with _lock:
+        if _thread is not None and _thread.is_alive():
+            return "already_running"
+        config = Config(
+            bot_token=str(token), developer_id=int(developer_id), client_id=int(client_id),
+            client_username=str(client_username or "").lstrip("@"),
+            database_path=str(database_path), draw_delay_seconds=300,
+            public_results_chat_id=str(public_channel or "").strip(),
+        )
+        if config.developer_id <= 0 or config.client_id <= 0 or config.developer_id == config.client_id:
+            raise ValueError("Нужны два разных корректных Telegram ID")
+        _instance = DrawlyBot(config)
+        _last_error = None
+
+        def run():
+            global _last_error
+            try:
+                _instance.run()
+            except Exception as exc:
+                _last_error = f"{type(exc).__name__}: {exc}"
+
+        _thread = threading.Thread(target=run, name="DrawlyBotPolling", daemon=True)
+        _thread.start()
+        return "started"
+
+
+def stop_bot():
+    global _instance, _thread
+    with _lock:
+        instance = _instance
+        _instance = None
+        _thread = None
+    if instance is not None:
+        instance.bot.stop_polling()
+    return "stopping"
+
+
+def runtime_status():
+    with _lock:
+        if _last_error:
+            return f"error: {_last_error}"
+        if _thread is not None and _thread.is_alive():
+            return "running"
+        return "stopped"
