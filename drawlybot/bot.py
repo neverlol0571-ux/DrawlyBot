@@ -1,12 +1,15 @@
 import csv
+import html
 import io
 import threading
 import time
+
 import telebot
 from telebot import types
 from .config import Config
 from .db import Database
 from .draw import choose_winners
+
 
 class DrawlyBot:
     def __init__(self, config: Config):
@@ -22,142 +25,237 @@ class DrawlyBot:
         name = self.config.client_username
         return f"https://t.me/{name}" if name else None
 
+    def _admin_only(self, message):
+        if not self.is_admin(message.from_user.id):
+            self.bot.reply_to(message, "Эта команда доступна только администраторам.")
+            return False
+        return True
+
+    def _panel_keyboard(self):
+        kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+        kb.row("➕ Создать розыгрыш", "📋 Статистика")
+        kb.row("🔒 Закрыть набор", "🏆 Подвести итоги")
+        kb.row("📢 Рассылка", "📄 Экспорт участников")
+        return kb
+
     def _register_handlers(self):
         @self.bot.message_handler(commands=["start"])
         def start(message):
-            parts = message.text.split(maxsplit=1)
+            user = message.from_user
+            self.db.remember_user(user.id, user.username, user.full_name or str(user.id))
+            parts = (message.text or "").split(maxsplit=1)
             if len(parts) == 2 and parts[1].startswith("g_"):
-                token = parts[1][2:]
-                giveaway = self.db.get_giveaway_by_token(token)
+                giveaway = self.db.get_giveaway_by_token(parts[1][2:])
                 if not giveaway:
                     self.bot.reply_to(message, "Эта ссылка недействительна.")
                     return
-                number, status = self.db.join(
-                    giveaway["id"], message.from_user.id,
-                    message.from_user.username,
-                    message.from_user.full_name or str(message.from_user.id))
+                number, status = self.db.join(giveaway["id"], user.id, user.username,
+                                              user.full_name or str(user.id))
                 if status == "closed":
                     self.bot.reply_to(message, "Регистрация в этом розыгрыше уже закрыта.")
                 elif status == "existing":
                     self.bot.reply_to(message, f"Ты уже участвуешь! Твой номер: <b>№{number}</b>.")
                 else:
-                    self.bot.reply_to(message,
-                        f"🎉 Регистрация успешна!\nТвой номер: <b>№{number}</b>.")
+                    self.bot.reply_to(message, f"🎉 Регистрация успешна!\nТвой номер: <b>№{number}</b>.")
                 return
-            self.bot.reply_to(message,
-                "🎁 Добро пожаловать в DrawlyBot!\nПерейди по ссылке конкретного розыгрыша, чтобы принять участие.")
+            self.bot.reply_to(message, "🎁 Добро пожаловать в DrawlyBot!\nПерейди по ссылке конкретного розыгрыша, чтобы принять участие.")
 
         @self.bot.message_handler(commands=["panel"])
         def panel(message):
-            if not self.is_admin(message.from_user.id):
-                return
-            kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-            kb.row("➕ Создать розыгрыш", "📋 Статистика")
-            kb.row("🔒 Закрыть последний", "🏆 Подвести итоги")
-            kb.row("📢 Рассылка", "📄 Экспорт участников")
-            self.bot.send_message(message.chat.id, "Панель управления DrawlyBot", reply_markup=kb)
+            if self._admin_only(message):
+                self.bot.send_message(message.chat.id, "Панель управления DrawlyBot", reply_markup=self._panel_keyboard())
 
         @self.bot.message_handler(commands=["new"])
         def new_giveaway(message):
-            if not self.is_admin(message.from_user.id):
-                return
-            msg = self.bot.reply_to(message, "Отправь название нового розыгрыша.")
-            self.bot.register_next_step_handler(msg, self._create_from_title)
+            if self._admin_only(message):
+                prompt = self.bot.reply_to(message, "Отправь название нового розыгрыша.")
+                self.bot.register_next_step_handler(prompt, self._create_from_title)
 
         @self.bot.message_handler(commands=["stats"])
         def stats(message):
-            if not self.is_admin(message.from_user.id):
-                return
-            s = self.db.stats()
-            self.bot.reply_to(message,
-                f"👥 Участников: {s['users']}\n🎟 Регистраций: {s['entries']}\n"
-                f"🎁 Розыгрышей: {s['giveaways']}\n🟢 Открытых: {s['open']}")
+            if self._admin_only(message):
+                self._send_stats(message.chat.id)
+
+        @self.bot.message_handler(commands=["close"])
+        def close_command(message):
+            if self._admin_only(message):
+                self._close_latest(message)
+
+        @self.bot.message_handler(commands=["draw"])
+        def draw_command(message):
+            if self._admin_only(message):
+                self._draw_latest(message)
+
+        @self.bot.message_handler(commands=["export"])
+        def export_command(message):
+            if self._admin_only(message):
+                self._export_latest(message.chat.id)
+
+        @self.bot.message_handler(commands=["broadcast"])
+        def broadcast_command(message):
+            if self._admin_only(message):
+                prompt = self.bot.reply_to(message, "Отправь текст рассылки. Он будет отправлен пользователям, которые ранее запускали бота.")
+                self.bot.register_next_step_handler(prompt, self._broadcast_message)
 
         @self.bot.message_handler(func=lambda m: m.text == "➕ Создать розыгрыш")
         def create_button(message):
-            if self.is_admin(message.from_user.id):
-                msg = self.bot.reply_to(message, "Напиши название розыгрыша.")
-                self.bot.register_next_step_handler(msg, self._create_from_title)
+            if self._admin_only(message):
+                prompt = self.bot.reply_to(message, "Напиши название розыгрыша.")
+                self.bot.register_next_step_handler(prompt, self._create_from_title)
 
         @self.bot.message_handler(func=lambda m: m.text == "📋 Статистика")
         def stats_button(message):
-            if self.is_admin(message.from_user.id):
-                s = self.db.stats()
-                self.bot.send_message(message.chat.id,
-                    f"👥 Участников: {s['users']}\n🎟 Регистраций: {s['entries']}\n"
-                    f"🎁 Розыгрышей: {s['giveaways']}\n🟢 Открытых: {s['open']}")
+            if self._admin_only(message):
+                self._send_stats(message.chat.id)
 
-        @self.bot.message_handler(func=lambda m: m.text == "🔒 Закрыть последний")
+        @self.bot.message_handler(func=lambda m: m.text == "🔒 Закрыть набор")
         def close_button(message):
-            if self.is_admin(message.from_user.id):
+            if self._admin_only(message):
                 self._close_latest(message)
 
         @self.bot.message_handler(func=lambda m: m.text == "🏆 Подвести итоги")
         def draw_button(message):
-            if self.is_admin(message.from_user.id):
+            if self._admin_only(message):
                 self._draw_latest(message)
 
+        @self.bot.message_handler(func=lambda m: m.text == "📢 Рассылка")
+        def broadcast_button(message):
+            if self._admin_only(message):
+                prompt = self.bot.reply_to(message, "Отправь текст рассылки. Получатели — пользователи, которые запускали бота.")
+                self.bot.register_next_step_handler(prompt, self._broadcast_message)
+
+        @self.bot.message_handler(func=lambda m: m.text == "📄 Экспорт участников")
+        def export_button(message):
+            if self._admin_only(message):
+                self._export_latest(message.chat.id)
+
+    def _send_stats(self, chat_id):
+        s = self.db.stats()
+        self.bot.send_message(chat_id,
+            f"👥 Уникальных пользователей: {s['users']}\n"
+            f"🎟 Регистраций во всех розыгрышах: {s['entries']}\n"
+            f"🎁 Всего розыгрышей: {s['giveaways']}\n"
+            f"🟢 Открытых розыгрышей: {s['open']}\n"
+            f"📅 Запускали бота за 7 дней: {s['active']}")
+
     def _create_from_title(self, message):
-        if not self.is_admin(message.from_user.id) or not message.text:
+        if not self.is_admin(message.from_user.id):
             return
-        giveaway_id, token = self.db.create_giveaway(message.text.strip())
+        title = (message.text or "").strip()
+        if not title or title.startswith("/"):
+            self.bot.reply_to(message, "Название не должно быть пустым. Создание отменено.")
+            return
+        giveaway_id, token = self.db.create_giveaway(title)
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
         self.bot.send_message(message.chat.id,
-            f"✅ Розыгрыш создан!\nСсылка: {link}\nID: {giveaway_id}")
-
-    def _latest_open(self):
-        with self.db.connect() as con:
-            return con.execute("SELECT * FROM giveaways WHERE status='open' ORDER BY id DESC LIMIT 1").fetchone()
+            f"✅ Розыгрыш создан!\nНазвание: <b>{html.escape(title[:120])}</b>\n"
+            f"Ссылка: {link}\nID: <code>{giveaway_id}</code>")
 
     def _close_latest(self, message):
-        giveaway = self._latest_open()
+        giveaway = self.db.latest(["open"])
         if not giveaway:
             self.bot.send_message(message.chat.id, "Нет открытых розыгрышей.")
             return
-        self.db.set_status(giveaway["id"], "closed")
+        if not self.db.close_giveaway(giveaway["id"]):
+            self.bot.send_message(message.chat.id, "Не удалось закрыть розыгрыш: статус уже изменился.")
+            return
         self.db.log(message.from_user.id, "close_giveaway", str(giveaway["id"]))
         count = self.db.participant_count(giveaway["id"])
         self.bot.send_message(message.chat.id,
-            f"🔒 Набор закрыт. Участников: {count}. Через {self.config.draw_delay_seconds // 60} минут можно подвести итоги.")
+            f"🔒 Набор закрыт: <b>{html.escape(giveaway['title'])}</b>\n"
+            f"Участников: {count}. Теперь можно нажать «Подвести итоги».")
 
     def _draw_latest(self, message):
-        with self.db.connect() as con:
-            giveaway = con.execute("SELECT * FROM giveaways WHERE status='closed' ORDER BY id DESC LIMIT 1").fetchone()
+        giveaway = self.db.latest(["closed"])
         if not giveaway:
-            self.bot.send_message(message.chat.id, "Сначала закрой набор участников.")
+            self.bot.send_message(message.chat.id, "Нет закрытого розыгрыша для подведения итогов. Сначала закрой набор.")
             return
-        self.db.set_status(giveaway["id"], "drawing")
+        if not self.db.claim_draw(giveaway["id"]):
+            self.bot.send_message(message.chat.id, "Этот розыгрыш уже обрабатывается.")
+            return
         self.db.log(message.from_user.id, "draw_started", str(giveaway["id"]))
-        self.bot.send_message(message.chat.id, "⏳ Итоги будут опубликованы через пять минут.")
+        self.bot.send_message(message.chat.id,
+            f"⏳ Розыгрыш «{html.escape(giveaway['title'])}» закрыт. Итоги будут опубликованы через "
+            f"{self.config.draw_delay_seconds // 60} мин.")
         threading.Thread(target=self._complete_draw,
                          args=(giveaway["id"], giveaway["winner_count"], message.chat.id),
                          daemon=True).start()
 
     def _complete_draw(self, giveaway_id, winner_count, admin_chat_id):
         time.sleep(self.config.draw_delay_seconds)
-        participants = self.db.participants(giveaway_id)
-        if not participants:
-            self.db.set_status(giveaway_id, "finished")
-            self.bot.send_message(admin_chat_id, "В розыгрыше нет участников.")
-            return
-        winners = choose_winners(participants, min(winner_count, len(participants)))
-        rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in winners])
-        text = "🏆 <b>Итоги розыгрыша!</b>\n" + "\n".join(
-            f"Победитель №{r['place']}: участник <b>№{r['entry_number']}</b>"
-            for r in rows)
-        self.bot.send_message(admin_chat_id, text)
-        for admin_id in self.config.admin_ids:
-            if admin_id != admin_chat_id:
-                self.bot.send_message(admin_id, text)
-        contact = self.contact_url()
-        for r in rows:
-            msg = "🎉 Поздравляем! Ты выиграл(а) в розыгрыше! "
-            msg += f"Напиши организатору: {contact}" if contact else "Свяжись с организатором."
+        try:
+            participants = self.db.participants(giveaway_id)
+            if not participants:
+                self.db.finish_empty(giveaway_id)
+                self.bot.send_message(admin_chat_id, "В розыгрыше нет участников. Розыгрыш завершён без победителя.")
+                return
+            selected = choose_winners(participants, min(winner_count, len(participants)))
+            rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in selected])
+            announcement = "🏆 <b>Итоги розыгрыша!</b>\n" + "\n".join(
+                f"Место {r['place']}: участник <b>№{r['entry_number']}</b>" for r in rows)
+            self.bot.send_message(admin_chat_id, announcement)
+            for admin_id in self.config.admin_ids:
+                if admin_id != admin_chat_id:
+                    try:
+                        self.bot.send_message(admin_id, announcement)
+                    except Exception:
+                        pass
+            contact = self.contact_url()
+            for row in rows:
+                personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
+                personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
+                try:
+                    self.bot.send_message(row["telegram_id"], personal)
+                except Exception:
+                    # Winner notification can fail if the user blocked the bot; the public result remains valid.
+                    self.db.set_user_blocked(row["telegram_id"])
+        except Exception as exc:
+            self.db.log(0, "draw_error", f"{giveaway_id}: {type(exc).__name__}: {exc}")
             try:
-                self.bot.send_message(r["telegram_id"], msg)
+                self.bot.send_message(admin_chat_id, "Не удалось завершить жеребьёвку. Событие записано в журнал; проверь базу и логи.")
             except Exception:
                 pass
+
+    def _export_latest(self, chat_id):
+        giveaway = self.db.latest(["open", "closed", "drawing", "finished"])
+        if not giveaway:
+            self.bot.send_message(chat_id, "Пока нет розыгрышей для экспорта.")
+            return
+        rows = self.db.participants(giveaway["id"])
+        stream = io.StringIO()
+        writer = csv.writer(stream)
+        writer.writerow(["Номер", "Telegram ID", "Username", "Имя", "Дата регистрации"])
+        for row in rows:
+            writer.writerow([row["entry_number"], row["telegram_id"], row["username"] or "",
+                             row["display_name"], row["joined_at"]])
+        data = io.BytesIO(stream.getvalue().encode("utf-8-sig"))
+        data.name = f"drawlybot_giveaway_{giveaway['id']}_participants.csv"
+        self.bot.send_document(chat_id, data,
+            caption=f"Экспорт: {html.escape(giveaway['title'])}. Участников: {len(rows)}")
+
+    def _broadcast_message(self, message):
+        if not self.is_admin(message.from_user.id):
+            return
+        body = (message.text or "").strip()
+        if not body or body.startswith("/"):
+            self.bot.reply_to(message, "Рассылка отменена: нужен обычный текст.")
+            return
+        targets = self.db.broadcast_targets()
+        sent, failed = 0, 0
+        self.bot.reply_to(message, f"Начинаю рассылку для {len(targets)} пользователей.")
+        for target in targets:
+            try:
+                self.bot.send_message(target["telegram_id"], html.escape(body))
+                sent += 1
+                time.sleep(0.05)
+            except Exception as exc:
+                failed += 1
+                description = str(exc).lower()
+                if "blocked" in description or "chat not found" in description or "deactivated" in description:
+                    self.db.set_user_blocked(target["telegram_id"])
+                time.sleep(0.1)
+        self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
     def run(self):
         self.bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
