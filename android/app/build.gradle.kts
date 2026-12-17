@@ -1,11 +1,12 @@
+import org.gradle.api.tasks.Sync
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 val releaseSigningReady =
     !System.getenv("DRAWLYBOT_KEYSTORE_PATH").isNullOrBlank() &&
     !System.getenv("DRAWLYBOT_STORE_PASSWORD").isNullOrBlank() &&
     !System.getenv("DRAWLYBOT_KEY_ALIAS").isNullOrBlank() &&
     !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
 
-import org.gradle.api.tasks.Sync
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
