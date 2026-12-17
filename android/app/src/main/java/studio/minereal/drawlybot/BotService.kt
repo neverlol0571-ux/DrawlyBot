@@ -90,18 +90,11 @@ class BotService : Service() {
                         if (failure != null) {
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification(failure!!))
-                            sendBroadcast(
-                                Intent(ACTION_STATUS).setPackage(packageName)
-                                    .putExtra("status", failure)
-                                    .putExtra("stats", runtimeStatsSnapshot())
-                            )
+                            publishStatus(failure!!) 
                         } else {
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification("Статус: $state"))
-                            sendBroadcast(
-                                Intent(ACTION_STATUS).setPackage(packageName)
-                                    .putExtra("status", state).putExtra("stats", stats)
-                            )
+                            publishStatus(state, stats)
                             if (state.startsWith("error:") || state == "stopped") {
                                 stopForeground(STOP_FOREGROUND_REMOVE)
                                 stopSelf()
@@ -156,11 +149,7 @@ class BotService : Service() {
                 handler.post {
                     getSystemService(NotificationManager::class.java)
                         .notify(NOTIFICATION_ID, notification("Ошибка запуска: $message"))
-                    sendBroadcast(
-                        Intent(ACTION_STATUS).setPackage(packageName)
-                            .putExtra("status", "Ошибка запуска: $message")
-                            .putExtra("stats", runtimeStatsSnapshot())
-                    )
+                    publishStatus("Ошибка запуска: $message")
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -173,8 +162,7 @@ class BotService : Service() {
     private fun stopPythonBot(onStopped: (() -> Unit)? = null) {
         stopRequested = true
         handler.removeCallbacks(statusPoll)
-        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
-            .putExtra("status", "Остановка…").putExtra("stats", runtimeStatsSnapshot()))
+        publishStatus("Остановка…")
         synchronized(this) {
             if (stopInProgress) {
                 if (onStopped != null) handler.post { onStopped.invoke() }
@@ -191,12 +179,23 @@ class BotService : Service() {
             } finally {
                 synchronized(this) { stopInProgress = false }
                 handler.post {
-                    sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
-                        .putExtra("status", "Остановлен").putExtra("stats", runtimeStatsSnapshot()))
+                    publishStatus("Остановлен")
                     onStopped?.invoke()
                 }
             }
         }, "DrawlyBotStop").start()
+    }
+
+    private fun publishStatus(status: String, stats: String = runtimeStatsSnapshot()) {
+        getSharedPreferences("drawlybot_state", MODE_PRIVATE).edit()
+            .putString("status", status)
+            .putString("stats", stats)
+            .apply()
+        sendBroadcast(
+            Intent(ACTION_STATUS).setPackage(packageName)
+                .putExtra("status", status)
+                .putExtra("stats", stats)
+        )
     }
 
     private fun runtimeStatsSnapshot(): String {
