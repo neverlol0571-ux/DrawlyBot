@@ -14,5 +14,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -v
+      - name: Show runtime
+        run: python --version && python -m pip --version
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Compile all Python modules
+        run: python -m compileall -q drawlybot tests
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
