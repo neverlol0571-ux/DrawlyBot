@@ -30,5 +30,9 @@ class Config:
                    os.getenv("PUBLIC_RESULTS_CHAT_ID", "").strip())
 
     @property
+    def public_channels(self):
+        return [item.strip() for item in self.public_results_chat_id.split(",") if item.strip()]
+
+    @property
     def admin_ids(self):
         return {self.developer_id, self.client_id}
