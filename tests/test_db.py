@@ -42,6 +42,16 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(number, 2)
         self.assertEqual(status, "joined")
 
+    def test_administrators_cannot_join_even_when_called_directly(self):
+        for admin_id in (111, 222):
+            number, status = self.db.join(
+                self.gid, admin_id, "admin", "Admin",
+                excluded_telegram_ids={111, 222},
+            )
+            self.assertIsNone(number)
+            self.assertEqual(status, "admin_forbidden")
+        self.assertEqual(self.db.participant_count(self.gid), 0)
+
     def test_concurrent_duplicate_joins_keep_one_entry_number(self):
         barrier = threading.Barrier(2)
         results = []
