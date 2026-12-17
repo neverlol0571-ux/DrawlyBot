@@ -1,5 +1,6 @@
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from drawlybot.db import Database
@@ -40,6 +41,61 @@ class DatabaseTests(unittest.TestCase):
         number, status = self.db.join(self.gid, 456, "b", "B")
         self.assertEqual(number, 2)
         self.assertEqual(status, "joined")
+
+    def test_concurrent_duplicate_joins_keep_one_entry_number(self):
+        barrier = threading.Barrier(2)
+        results = []
+        failures = []
+
+        def join():
+            try:
+                barrier.wait(timeout=3)
+                results.append(self.db.join(self.gid, 777, "same", "Same User"))
+            except Exception as exc:
+                failures.append(exc)
+
+        workers = [threading.Thread(target=join) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=5)
+
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual(failures, [])
+        self.assertEqual(sorted(status for _, status in results), ["existing", "joined"])
+        self.assertEqual({number for number, _ in results}, {1})
+        self.assertEqual(self.db.participant_count(self.gid), 1)
+
+    def test_concurrent_distinct_joins_receive_unique_sequential_numbers(self):
+        barrier = threading.Barrier(8)
+        results = []
+        failures = []
+        result_lock = threading.Lock()
+
+        def join(user_id):
+            try:
+                barrier.wait(timeout=3)
+                result = self.db.join(self.gid, user_id, str(user_id), str(user_id))
+                with result_lock:
+                    results.append(result)
+            except Exception as exc:
+                with result_lock:
+                    failures.append(exc)
+
+        workers = [
+            threading.Thread(target=join, args=(user_id,))
+            for user_id in range(1000, 1008)
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=8)
+
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual(failures, [])
+        self.assertTrue(all(status == "joined" for _, status in results))
+        self.assertEqual(sorted(number for number, _ in results), list(range(1, 9)))
+        self.assertEqual(self.db.participant_count(self.gid), 8)
 
     def test_closed_giveaway_rejects_registration(self):
         self.assertTrue(self.db.close_giveaway(self.gid))
