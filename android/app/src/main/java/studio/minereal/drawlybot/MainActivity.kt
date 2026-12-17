@@ -13,6 +13,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -65,7 +68,14 @@ class MainActivity : ComponentActivity() {
         }
         val prefs = securePrefs()
         setContent {
-            val scheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF7051B5), secondary = androidx.compose.ui.graphics.Color(0xFFFF8A45), background = androidx.compose.ui.graphics.Color(0xFFF8F5FC), surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF))
+            val scheme = darkColorScheme(
+                primary = Color(0xFFB69AFF),
+                secondary = Color(0xFFFFA66E),
+                background = Color(0xFF11101B),
+                surface = Color(0xFF252238),
+                onSurface = Color(0xFFF7F2FF),
+                onBackground = Color(0xFFF7F2FF),
+            )
             MaterialTheme(colorScheme = scheme) {
                 var token by remember { mutableStateOf(prefs.getString("bot_token", "").orEmpty()) }
                 var developer by remember { mutableStateOf(prefs.getString("developer_id", "").orEmpty()) }
@@ -117,12 +127,15 @@ class MainActivity : ComponentActivity() {
                     onDispose { unregisterReceiver(receiver) }
                 }
 
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF11101B)) {
+                    Column(
+                        Modifier.fillMaxSize()
+                            .background(Brush.verticalGradient(listOf(Color(0xFF171329), Color(0xFF211A36), Color(0xFF10131F))))
+                            .verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("DrawlyBot", style = MaterialTheme.typography.headlineLarge)
                         Text("Центр управления розыгрышами", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                        Card(shape = RoundedCornerShape(24.dp)) {
+                        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.085f)), elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("Состояние системы", style = MaterialTheme.typography.titleLarge)
                                 Text(if (status == "running") "● Бот работает" else "● $status", style = MaterialTheme.typography.titleMedium)
@@ -232,7 +245,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Metric(label: String, value: Int) {
-        Card(modifier = Modifier.width(100.dp), shape = RoundedCornerShape(16.dp)) {
+        Card(modifier = Modifier.width(100.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.10f)), elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)) {
             Column(Modifier.padding(10.dp)) {
                 Text(value.toString(), style = MaterialTheme.typography.headlineSmall)
                 Text(label, style = MaterialTheme.typography.labelSmall)
