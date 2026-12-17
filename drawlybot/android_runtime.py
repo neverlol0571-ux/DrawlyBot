@@ -45,7 +45,7 @@ def stop_bot():
         _instance = None
         _thread = None
     if instance is not None:
-        instance.bot.stop_polling()
+        instance.shutdown()
     return "stopping"
 
 
