@@ -358,7 +358,6 @@ class BotService : Service() {
                         val cloudStatus = client.call("status", JSONObject().put("device_id", id))
                         val control = cloudStatus.optJSONObject("control")
                         val desired = control?.optString("desired_state", "stopped") ?: "stopped"
-                        val leaderId = control?.optString("leader_device_id", "") ?: ""
                         if (!cloudLeader) {
                             val remoteLabel = if (desired == "running") {
                                 "Бот работает на другом устройстве"
