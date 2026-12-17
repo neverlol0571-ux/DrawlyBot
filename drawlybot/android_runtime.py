@@ -32,7 +32,6 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
         def run():
             global _last_error, _instance, _thread
             try:
-                instance.bot.get_me()
                 instance.run()
             except Exception as exc:
                 _last_error = f"{type(exc).__name__}: {exc}"
