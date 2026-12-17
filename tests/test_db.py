@@ -184,6 +184,15 @@ class DatabaseTests(unittest.TestCase):
         self.db.set_user_blocked(202)
         self.assertEqual([r["telegram_id"] for r in self.db.broadcast_targets()], [101])
 
+    def test_list_giveaways_returns_recent_rows_with_participant_counts(self):
+        self.db.join(self.gid, 101, "first", "First")
+        self.db.create_giveaway("Second")
+        rows = self.db.list_giveaways(10)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["title"], "Second")
+        self.assertEqual(rows[1]["title"], "Тест")
+        self.assertEqual(rows[1]["participant_count"], 1)
+
     def test_stats_count_registered_users_and_activity(self):
         self.db.remember_user(101, "first", "First")
         self.db.remember_user(202, "second", "Second")
