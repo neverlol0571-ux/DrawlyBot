@@ -45,6 +45,7 @@ class BotService : Service() {
             }
             else -> {
                 startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
+                publishStatus("Подключаем Telegram…")
                 startPythonBot()
             }
         }
@@ -90,7 +91,7 @@ class BotService : Service() {
                         if (failure != null) {
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification(failure!!))
-                            publishStatus(failure!!) 
+                            publishStatus(failure!!)
                         } else {
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification("Статус: $state"))
@@ -147,11 +148,14 @@ class BotService : Service() {
             } catch (error: Exception) {
                 val message = error.message ?: "неизвестно"
                 handler.post {
-                    getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, notification("Ошибка запуска: $message"))
-                    publishStatus("Ошибка запуска: $message")
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    if (!stopRequested) {
+                        val failure = "Ошибка запуска: $message"
+                        getSystemService(NotificationManager::class.java)
+                            .notify(NOTIFICATION_ID, notification(failure))
+                        publishStatus(failure)
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                 }
             } finally {
                 startupInProgress = false

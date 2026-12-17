@@ -74,8 +74,9 @@ class MainActivity : ComponentActivity() {
                             status = intent.getStringExtra("status") ?: status
                             try {
                                 val data = JSONObject(intent.getStringExtra("stats") ?: "{}")
-                                stats = "Пользователи: ${data.optInt("users")} · Регистрации: ${data.optInt("entries")} · " +
-                                    "Розыгрыши: ${data.optInt("giveaways")} · Открытые: ${data.optInt("open")}"
+                                stats = "Пользователи: ${data.optInt("users")} · Активны за 7 дней: ${data.optInt("active")} · " +
+                                    "Регистрации: ${data.optInt("entries")} · Розыгрыши: ${data.optInt("giveaways")} · " +
+                                    "Открытые: ${data.optInt("open")}"
                             } catch (_: Exception) { }
                         }
                     }
