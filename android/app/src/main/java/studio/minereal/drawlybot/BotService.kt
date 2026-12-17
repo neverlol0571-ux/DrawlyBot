@@ -6,15 +6,19 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.os.Build
-import android.os.IBinder
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
-import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.app.NotificationCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BotService : Service() {
     companion object {
@@ -22,10 +26,20 @@ class BotService : Service() {
         const val ACTION_STOP = "studio.minereal.drawlybot.STOP"
         const val ACTION_STATUS = "studio.minereal.drawlybot.STATUS"
         const val ACTION_RESTART = "studio.minereal.drawlybot.RESTART"
+        const val ACTION_CONNECT_CLOUD = "studio.minereal.drawlybot.CONNECT_CLOUD"
         const val PREFS = "drawlybot_secure"
         private const val CHANNEL_ID = "drawlybot_runtime"
         private const val NOTIFICATION_ID = 41
     }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val statusCheckInProgress = AtomicBoolean(false)
+    private val cloudStop = AtomicBoolean(false)
+    @Volatile private var stopRequested = false
+    @Volatile private var startupInProgress = false
+    @Volatile private var stopInProgress = false
+    @Volatile private var cloudThread: Thread? = null
+    @Volatile private var cloudLeader = false
 
     override fun onCreate() {
         super.onCreate()
@@ -36,26 +50,52 @@ class BotService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val key = cloudKey()
         when (intent?.action) {
+            ACTION_CONNECT_CLOUD -> {
+                startForeground(NOTIFICATION_ID, notification("Подключаем облачную синхронизацию…"))
+                startCloudControl(key)
+            }
             ACTION_STOP -> {
-                stopPythonBot {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
+                if (key.isNotBlank()) {
+                    startForeground(NOTIFICATION_ID, notification("Передаём команду остановки…"))
+                    startCloudControl(key)
+                    requestCloudCommand(key, "stop")
+                } else {
+                    stopPythonBot {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    }
                 }
-                return START_NOT_STICKY
             }
             ACTION_RESTART -> {
-                startForeground(NOTIFICATION_ID, notification("Перезапуск…"))
-                stopPythonBot {
-                    publishStatus("Перезапуск…")
+                if (key.isNotBlank()) {
+                    startForeground(NOTIFICATION_ID, notification("Передаём команду перезапуска…"))
+                    startCloudControl(key)
+                    requestCloudCommand(key, "restart")
+                } else {
+                    startForeground(NOTIFICATION_ID, notification("Перезапуск…"))
+                    stopPythonBot { startPythonBot() }
+                }
+            }
+            ACTION_START -> {
+                if (key.isNotBlank()) {
+                    startForeground(NOTIFICATION_ID, notification("Запрашиваем запуск через облако…"))
+                    startCloudControl(key)
+                    requestCloudCommand(key, "start")
+                } else {
+                    startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
+                    publishStatus("Подключаем Telegram…")
                     startPythonBot()
                 }
-                return START_STICKY
             }
             else -> {
-                startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
-                publishStatus("Подключаем Telegram…")
-                startPythonBot()
+                startForeground(NOTIFICATION_ID, notification("Восстанавливаем DrawlyBot…"))
+                if (key.isNotBlank()) {
+                    startCloudControl(key)
+                } else {
+                    startPythonBot()
+                }
             }
         }
         return START_STICKY
@@ -68,11 +108,19 @@ class BotService : Service() {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val statusCheckInProgress = AtomicBoolean(false)
-    @Volatile private var stopRequested = false
-    @Volatile private var startupInProgress = false
-    @Volatile private var stopInProgress = false
+    private fun cloudKey(): String = try {
+        securePrefs().getString("cloud_control_key", "").orEmpty().trim()
+    } catch (_: Exception) { "" }
+
+    private fun deviceId(): String {
+        val prefs = getSharedPreferences("drawlybot_device", MODE_PRIVATE)
+        val existing = prefs.getString("device_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString("device_id", created).apply()
+        return created
+    }
+
     private val statusPoll: Runnable = object : Runnable {
         override fun run() {
             if (!statusCheckInProgress.compareAndSet(false, true)) {
@@ -85,7 +133,7 @@ class BotService : Service() {
                 var failure: String? = null
                 try {
                     if (!Python.isStarted()) {
-                        state = "Python runtime не запущен"
+                        state = "stopped"
                     } else {
                         val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
                         state = runtime.callAttr("runtime_status").toString()
@@ -102,10 +150,16 @@ class BotService : Service() {
                                 .notify(NOTIFICATION_ID, notification(failure!!))
                             publishStatus(failure!!)
                         } else {
+                            val display = when {
+                                state == "running" && cloudKey().isNotBlank() && cloudLeader -> "Работает · облачный ведущий"
+                                state == "running" && cloudKey().isNotBlank() -> "Работает · облако подключено"
+                                state == "stopped" && cloudKey().isNotBlank() -> "Облачный режим · бот остановлен"
+                                else -> state
+                            }
                             getSystemService(NotificationManager::class.java)
-                                .notify(NOTIFICATION_ID, notification("Статус: $state"))
-                            publishStatus(state, stats)
-                            if (state.startsWith("error:") || state == "stopped") {
+                                .notify(NOTIFICATION_ID, notification(display))
+                            publishStatus(display, stats)
+                            if (state.startsWith("error:") || (state == "stopped" && cloudKey().isBlank())) {
                                 stopForeground(STOP_FOREGROUND_REMOVE)
                                 stopSelf()
                                 return@post
@@ -120,13 +174,18 @@ class BotService : Service() {
         }
     }
 
-    private fun startPythonBot() {
+    private fun startPythonBot(done: ((Boolean, String) -> Unit)? = null) {
         synchronized(this) {
-            if (startupInProgress) return
+            if (startupInProgress) {
+                done?.invoke(false, "Запуск уже выполняется")
+                return
+            }
             startupInProgress = true
             stopRequested = false
         }
         Thread({
+            var errorText = ""
+            var success = false
             try {
                 val prefs = securePrefs()
                 val token = prefs.getString("bot_token", "").orEmpty()
@@ -150,21 +209,23 @@ class BotService : Service() {
                     runtime.callAttr("stop_bot")
                     return@Thread
                 }
+                success = true
                 handler.post {
                     handler.removeCallbacks(statusPoll)
                     handler.post(statusPoll)
+                    publishStatus("running")
+                    done?.invoke(true, "running")
                 }
             } catch (error: Exception) {
-                val message = error.message ?: "неизвестно"
+                errorText = error.message ?: "неизвестно"
                 handler.post {
                     if (!stopRequested) {
-                        val failure = "Ошибка запуска: $message"
+                        val failure = "Ошибка запуска: $errorText"
                         getSystemService(NotificationManager::class.java)
                             .notify(NOTIFICATION_ID, notification(failure))
                         publishStatus(failure)
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
                     }
+                    done?.invoke(false, errorText)
                 }
             } finally {
                 startupInProgress = false
@@ -192,22 +253,117 @@ class BotService : Service() {
             } finally {
                 synchronized(this) { stopInProgress = false }
                 handler.post {
-                    publishStatus("Остановлен")
+                    publishStatus(if (cloudKey().isNotBlank()) "Облачный режим · бот остановлен" else "Остановлен")
                     onStopped?.invoke()
                 }
             }
         }, "DrawlyBotStop").start()
     }
 
+    private fun awaitStopPythonBot(): Pair<Boolean, String> {
+        val latch = CountDownLatch(1)
+        stopPythonBot { latch.countDown() }
+        val completed = latch.await(12, TimeUnit.SECONDS)
+        return Pair(completed, if (completed) "stopped" else "stop_timeout")
+    }
+
+    private fun awaitStartPythonBot(): Pair<Boolean, String> {
+        val latch = CountDownLatch(1)
+        var result = Pair(false, "start_timeout")
+        startPythonBot { ok, message -> result = Pair(ok, message); latch.countDown() }
+        latch.await(25, TimeUnit.SECONDS)
+        return result
+    }
+
+    private fun requestCloudCommand(key: String, command: String) {
+        Thread({
+            try {
+                CloudControlClient(key).call(
+                    "request",
+                    JSONObject()
+                        .put("command", command)
+                        .put("device_id", deviceId())
+                        .put("device_name", Build.MODEL ?: "Android")
+                        .put("requested_by", deviceId())
+                )
+                publishStatus("Облачная команда отправлена: $command")
+            } catch (error: Exception) {
+                publishStatus("Ошибка облачной команды: ${error.message ?: "сеть недоступна"}")
+            }
+        }, "DrawlyBotCloudRequest").start()
+    }
+
+    private fun startCloudControl(key: String) {
+        if (key.isBlank()) {
+            publishStatus("Не задан ключ облачной синхронизации")
+            return
+        }
+        synchronized(this) {
+            if (cloudThread?.isAlive == true) return
+            cloudStop.set(false)
+            cloudThread = Thread({
+                val client = CloudControlClient(key)
+                val id = deviceId()
+                var consecutiveFailures = 0
+                while (!cloudStop.get()) {
+                    try {
+                        val state = if (Python.isStarted()) {
+                            try { Python.getInstance().getModule("drawlybot.android_runtime").callAttr("runtime_status").toString() }
+                            catch (_: Exception) { "error" }
+                        } else "stopped"
+                        client.call("heartbeat", JSONObject()
+                            .put("device_id", id)
+                            .put("device_name", Build.MODEL ?: "Android")
+                            .put("platform", "android")
+                            .put("app_version", "0.3.0")
+                            .put("bot_state", if (state == "running") "running" else if (state.startsWith("error")) "error" else "stopped"))
+                        val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 20))
+                        cloudLeader = claim.optBoolean("claimed", false)
+                        if (cloudLeader) {
+                            val response = client.call("poll", JSONObject().put("device_id", id))
+                            val command = response.optJSONObject("command")
+                            if (command != null) {
+                                val commandId = command.optString("command_id")
+                                val action = command.optString("command")
+                                val outcome = when (action) {
+                                    "start" -> awaitStartPythonBot()
+                                    "stop" -> awaitStopPythonBot()
+                                    "restart" -> {
+                                        awaitStopPythonBot()
+                                        awaitStartPythonBot()
+                                    }
+                                    else -> Pair(false, "unsupported_command")
+                                }
+                                client.call("complete", JSONObject()
+                                    .put("device_id", id)
+                                    .put("command_id", commandId)
+                                    .put("success", outcome.first)
+                                    .put("result", JSONObject().put("message", outcome.second)))
+                                publishStatus(if (outcome.first) "Облачная команда выполнена: $action" else "Ошибка команды $action: ${outcome.second}")
+                            }
+                        }
+                        consecutiveFailures = 0
+                    } catch (error: Exception) {
+                        consecutiveFailures += 1
+                        publishStatus("Облако: ошибка связи (${error.message ?: "нет сети"})")
+                        // Fail closed before the 20-second lease can expire, preventing two Telegram pollers.
+                        if (consecutiveFailures >= 3 && Python.isStarted()) {
+                            awaitStopPythonBot()
+                            cloudLeader = false
+                        }
+                    }
+                    try { Thread.sleep(5000) } catch (_: InterruptedException) { break }
+                }
+                try { client.call("release", JSONObject().put("device_id", id)) } catch (_: Exception) { }
+                cloudLeader = false
+            }, "DrawlyBotCloudControl").also { it.isDaemon = true; it.start() }
+        }
+    }
+
     private fun publishStatus(status: String, stats: String? = null) {
-        // Never call into Chaquopy from the main thread: retain the latest
-        // persisted snapshot unless a background status poll supplies fresh data.
         val state = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
         val snapshot = stats ?: state.getString("stats", "{}").orEmpty()
-        state.edit()
-            .putString("status", status)
-            .putString("stats", snapshot)
-            .apply()
+        state.edit().putString("status", status).putString("stats", snapshot).apply()
         sendBroadcast(
             Intent(ACTION_STATUS).setPackage(packageName)
                 .putExtra("status", status)
@@ -225,6 +381,7 @@ class BotService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(statusPoll)
+        cloudStop.set(true)
         stopPythonBot()
         super.onDestroy()
     }
