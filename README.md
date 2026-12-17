@@ -39,7 +39,7 @@
 
 Исходный Android-проект находится в папке `android/`. Это отдельное приложение на Kotlin с foreground service и встроенным Python 3.11 через Chaquopy; Termux не требуется. Токен бота сохраняется в зашифрованных настройках Android, SQLite-база — в приватном каталоге приложения.
 
-Откройте `android/` в Android Studio с JDK 17 и Android SDK 35. APK пока не приложен: проектный каркас ещё не прошёл Gradle-сборку и проверку на устройстве. Для Android 14+ заявлен foreground service типа `specialUse`; перед публикацией в Google Play потребуется проверка соответствия правилам фоновых служб.
+Откройте `android/` в Android Studio с JDK 17 и Android SDK Platform 35 / Build Tools 35.0.0. В `.github/workflows/android.yml` настроена автоматическая debug-сборка и публикация APK/log как workflow artifacts; фактическая успешная сборка и проверка на устройстве пока не подтверждены. Для Android 14+ заявлен foreground service типа `specialUse`; перед публикацией в Google Play потребуется проверка соответствия правилам фоновых служб.
 
 ## Важные ограничения и безопасность
 - Telegram Bot API не позволяет боту первым начать личный диалог: пользователь должен сам открыть бота и нажать Start.
