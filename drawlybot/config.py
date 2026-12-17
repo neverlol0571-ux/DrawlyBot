@@ -12,6 +12,7 @@ class Config:
     client_username: str
     database_path: str
     draw_delay_seconds: int
+    public_results_chat_id: str
 
     @classmethod
     def from_env(cls):
@@ -25,7 +26,8 @@ class Config:
         return cls(token, developer_id, client_id,
                    os.getenv("CLIENT_USERNAME", "").lstrip("@"),
                    os.getenv("DATABASE_PATH", "drawlybot.sqlite3"),
-                   max(0, int(os.getenv("DRAW_DELAY_SECONDS", "300"))))
+                   max(0, int(os.getenv("DRAW_DELAY_SECONDS", "300"))),
+                   os.getenv("PUBLIC_RESULTS_CHAT_ID", "").strip())
 
     @property
     def admin_ids(self):
