@@ -79,15 +79,11 @@ class BotService : Service() {
                 }
             }
             ACTION_START -> {
-                if (key.isNotBlank()) {
-                    startForeground(NOTIFICATION_ID, notification("Запрашиваем запуск через облако…"))
-                    startCloudControl(key)
-                    requestCloudCommand(key, "start")
-                } else {
-                    startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
-                    publishStatus("Подключаем Telegram…")
-                    startPythonBot()
-                }
+                // Telegram runtime is primary. Cloud sync is optional and must never block local startup.
+                startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
+                publishStatus("Подключаем Telegram…")
+                startPythonBot()
+                if (key.isNotBlank()) startCloudControl(key)
             }
             else -> {
                 startForeground(NOTIFICATION_ID, notification("Восстанавливаем DrawlyBot…"))
@@ -151,6 +147,7 @@ class BotService : Service() {
                             publishStatus(failure!!)
                         } else {
                             val display = when {
+                                state == "running" && cloudKey().isNotBlank() && cloudStop.get() -> "Работает · локально, облако отключено"
                                 state == "running" && cloudKey().isNotBlank() && cloudLeader -> "Работает · облачный ведущий"
                                 state == "running" && cloudKey().isNotBlank() -> "Работает · облако подключено"
                                 state == "stopped" && cloudKey().isNotBlank() -> "Облачный режим · бот остановлен"
@@ -394,9 +391,20 @@ class BotService : Service() {
                         }
                         consecutiveFailures = 0
                     } catch (error: Exception) {
+                        val detail = error.message ?: "нет сети"
+                        val unauthorized = detail.contains("unauthorized", ignoreCase = true) ||
+                            detail.contains("Cloud API 401", ignoreCase = true) ||
+                            detail.contains("Cloud API 400", ignoreCase = true)
+                        if (unauthorized) {
+                            // Invalid/missing cloud authorization disables sync only; keep the local bot running.
+                            cloudLeader = false
+                            cloudStop.set(true)
+                            publishStatus("Облако недоступно (проверь ключ и SQL-настройку). Бот продолжает работать локально.")
+                            break
+                        }
                         consecutiveFailures += 1
-                        publishStatus("Облако: ошибка связи (${error.message ?: "нет сети"})")
-                        // Fail closed before the 20-second lease can expire, preventing two Telegram pollers.
+                        publishStatus("Облако: ошибка связи ($detail)")
+                        // For transient network failures, stop before lease expiry to avoid two Telegram pollers.
                         if (consecutiveFailures >= 3 && Python.isStarted()) {
                             awaitStopPythonBot()
                             cloudLeader = false
