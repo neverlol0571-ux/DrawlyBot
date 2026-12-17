@@ -31,6 +31,23 @@ class DrawlyBot:
             return False
         return True
 
+    @staticmethod
+    def _is_permanent_delivery_error(exc):
+        description = str(exc).lower()
+        return any(marker in description for marker in (
+            "bot was blocked by the user", "user is deactivated",
+            "chat not found", "peer_id_invalid"
+        ))
+
+    @staticmethod
+    def _retry_after_seconds(exc):
+        payload = getattr(exc, "result_json", None) or {}
+        parameters = payload.get("parameters", {}) if isinstance(payload, dict) else {}
+        try:
+            return max(0, min(60, int(parameters.get("retry_after", 0))))
+        except (TypeError, ValueError):
+            return 0
+
     def _panel_keyboard(self):
         kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
         kb.row("➕ Создать розыгрыш", "📋 Статистика")
@@ -221,8 +238,12 @@ class DrawlyBot:
                 personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
                 try:
                     self.bot.send_message(row["telegram_id"], personal)
-                except Exception:
-                    self.db.set_user_blocked(row["telegram_id"])
+                except Exception as delivery_exc:
+                    if self._is_permanent_delivery_error(delivery_exc):
+                        self.db.set_user_blocked(row["telegram_id"])
+                    else:
+                        self.db.log(0, "winner_dm_error",
+                                    f"{giveaway_id}:{row['telegram_id']}:{type(delivery_exc).__name__}")
         except Exception as exc:
             error = type(exc).__name__ + ": " + str(exc)
             self.db.log(0, "draw_error", str(giveaway_id) + ": " + error)
@@ -267,16 +288,26 @@ class DrawlyBot:
         sent, failed = 0, 0
         self.bot.reply_to(message, f"Начинаю рассылку для {len(targets)} пользователей.")
         for target in targets:
-            try:
-                self.bot.send_message(target["telegram_id"], html.escape(body))
-                sent += 1
-                time.sleep(0.05)
-            except Exception as exc:
-                failed += 1
-                description = str(exc).lower()
-                if "blocked" in description or "chat not found" in description or "deactivated" in description:
-                    self.db.set_user_blocked(target["telegram_id"])
-                time.sleep(0.1)
+            delivered = False
+            for attempt in range(2):
+                try:
+                    self.bot.send_message(target["telegram_id"], html.escape(body))
+                    sent += 1
+                    delivered = True
+                    break
+                except Exception as exc:
+                    retry_after = self._retry_after_seconds(exc)
+                    if retry_after and attempt == 0:
+                        time.sleep(retry_after + 0.25)
+                        continue
+                    failed += 1
+                    if self._is_permanent_delivery_error(exc):
+                        self.db.set_user_blocked(target["telegram_id"])
+                    else:
+                        self.db.log(0, "broadcast_delivery_error",
+                                    f"{target['telegram_id']}:{type(exc).__name__}")
+                    break
+            time.sleep(0.05 if delivered else 0.1)
         self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
     def _draw_scheduler(self):
