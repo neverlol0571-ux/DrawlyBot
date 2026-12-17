@@ -15,6 +15,7 @@ class DrawlyBot:
     def __init__(self, config: Config):
         self.config = config
         self.db = Database(config.database_path)
+        self._stop_event = threading.Event()
         self.bot = telebot.TeleBot(config.bot_token, parse_mode="HTML")
         self._register_handlers()
 
@@ -311,15 +312,25 @@ class DrawlyBot:
         self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
     def _draw_scheduler(self):
-        while True:
+        while not self._stop_event.is_set():
             try:
                 for giveaway in self.db.due_draws():
+                    if self._stop_event.is_set():
+                        break
                     self._complete_draw(giveaway)
-                time.sleep(2)
+                self._stop_event.wait(2)
             except Exception as exc:
                 self.db.log(0, "scheduler_error", type(exc).__name__ + ": " + str(exc))
-                time.sleep(5)
+                self._stop_event.wait(5)
+
+    def shutdown(self):
+        self._stop_event.set()
+        try:
+            self.bot.stop_polling()
+        except Exception:
+            pass
 
     def run(self):
-        threading.Thread(target=self._draw_scheduler, daemon=True).start()
+        self._stop_event.clear()
+        threading.Thread(target=self._draw_scheduler, name="DrawlyDrawScheduler", daemon=True).start()
         self.bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
