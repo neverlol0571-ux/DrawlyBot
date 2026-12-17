@@ -14,8 +14,8 @@ android {
         applicationId = "studio.minereal.drawlybot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk {
             // Основная архитектура современных Android-телефонов и x86_64 для эмуляторов.
             abiFilters += listOf("arm64-v8a", "x86_64")
