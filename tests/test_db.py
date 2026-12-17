@@ -202,6 +202,21 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNotNone(saved["next_attempt_at"])
         self.assertEqual(len(self.db.pending_winner_notifications()), 0)
 
+    def test_winner_announcement_is_queued_for_multiple_channels(self):
+        self.db.join(self.gid, 123, "winner", "Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.db.finish_with_winners(
+            self.gid, [participant_id],
+            public_chat_ids=["-100111", "@drawly_results", "-100111"],
+            public_message="Winner is entry 1",
+        )
+        pending = self.db.pending_channel_announcements()
+        self.assertEqual([row["chat_id"] for row in pending], ["-100111", "@drawly_results"])
+        self.assertTrue(self.db.retry_channel_announcement(pending[0]["id"], "temporary error", 60))
+        self.assertTrue(self.db.mark_channel_announcement_sent(pending[1]["id"]))
+
     def test_public_announcement_is_saved_with_winner_result(self):
         self.db.join(self.gid, 123, "winner", "Winner")
         participant_id = self.db.participants(self.gid)[0]["id"]
