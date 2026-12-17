@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.Sync
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -23,17 +25,30 @@ android {
 chaquopy {
     sourceSets {
         getByName("main") {
-            srcDir("../../")
+            srcDir(layout.buildDirectory.dir("generated/chaquopy/python"))
         }
     }
     defaultConfig {
         version = "3.11"
+        buildPython("python3.11")
         pip {
             install("pyTelegramBotAPI==4.26.0")
             install("python-dotenv==1.0.1")
         }
     }
 }
+
+val syncPythonSources = tasks.register<Sync>("syncPythonSources") {
+    from("../../drawlybot")
+    into(layout.buildDirectory.dir("generated/chaquopy/python/drawlybot"))
+}
+
+tasks.configureEach {
+    if (name.endsWith("PythonSources")) {
+        dependsOn(syncPythonSources)
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
