@@ -21,6 +21,7 @@ class BotService : Service() {
         const val ACTION_START = "studio.minereal.drawlybot.START"
         const val ACTION_STOP = "studio.minereal.drawlybot.STOP"
         const val ACTION_STATUS = "studio.minereal.drawlybot.STATUS"
+        const val ACTION_RESTART = "studio.minereal.drawlybot.RESTART"
         const val PREFS = "drawlybot_secure"
         private const val CHANNEL_ID = "drawlybot_runtime"
         private const val NOTIFICATION_ID = 41
@@ -42,6 +43,14 @@ class BotService : Service() {
                     stopSelf(startId)
                 }
                 return START_NOT_STICKY
+            }
+            ACTION_RESTART -> {
+                startForeground(NOTIFICATION_ID, notification("Перезапуск…"))
+                stopPythonBot {
+                    publishStatus("Перезапуск…")
+                    startPythonBot()
+                }
+                return START_STICKY
             }
             else -> {
                 startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
