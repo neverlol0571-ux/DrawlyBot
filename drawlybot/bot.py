@@ -377,11 +377,11 @@ class DrawlyBot:
         if not channels:
             return 0
         message = (
-            "🎉 <b>ОТКРЫТ НОВЫЙ РОЗЫГРЫШ!</b>\\n"
-            f"🎁 <b>{html.escape(title)}</b>\\n\\n"
-            f"🏆 Победителей: <b>{int(winner_count)}</b>\\n"
-            f"📝 Описание: {html.escape(description) if description else '—'}\\n"
-            "🕒 Закрытие по Москве: <i>время будет объявлено отдельно</i>\\n\\n"
+            "🎉 <b>ОТКРЫТ НОВЫЙ РОЗЫГРЫШ!</b>\n"
+            f"🎁 <b>{html.escape(title)}</b>\n\n"
+            f"🏆 Победителей: <b>{int(winner_count)}</b>\n"
+            f"📝 Описание: {html.escape(description) if description else '—'}\n"
+            "🕒 Закрытие по Москве: <i>время будет объявлено отдельно</i>\n\n"
             f"👇 <a href=\"{html.escape(link, quote=True)}\">УЧАСТВОВАТЬ</a>"
         )
         queued = 0
@@ -403,11 +403,11 @@ class DrawlyBot:
         except (ValueError, TypeError):
             local_text = str(utc_value)
         message = (
-            "🕒 <b>ВРЕМЯ ЗАКРЫТИЯ РОЗЫГРЫША НАЗНАЧЕНО</b>\\n"
-            f"🎁 <b>{html.escape(giveaway['title'])}</b>\\n"
-            f"🏆 Победителей: <b>{giveaway['winner_count']}</b>\\n"
-            f"📝 Описание: {html.escape(giveaway['description']) if giveaway['description'] else '—'}\\n"
-            f"⏰ Закрытие набора по Москве: <b>{local_text}</b>\\n"
+            "🕒 <b>ВРЕМЯ ЗАКРЫТИЯ РОЗЫГРЫША НАЗНАЧЕНО</b>\n"
+            f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
+            f"🏆 Победителей: <b>{giveaway['winner_count']}</b>\n"
+            f"📝 Описание: {html.escape(giveaway['description']) if giveaway['description'] else '—'}\n"
+            f"⏰ Закрытие набора по Москве: <b>{local_text}</b>\n"
             "📣 Напоминания будут опубликованы автоматически."
         )
         event_key = "schedule_" + str(utc_value).replace(":", "").replace(" ", "_")
