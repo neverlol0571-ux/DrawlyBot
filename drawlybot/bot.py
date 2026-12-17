@@ -16,6 +16,7 @@ class DrawlyBot:
         self.config = config
         self.db = Database(config.database_path)
         self._stop_event = threading.Event()
+        self._broadcast_waiting = {}
         self.bot = telebot.TeleBot(config.bot_token, parse_mode="HTML")
         self._register_handlers()
 
@@ -98,7 +99,9 @@ class DrawlyBot:
                 self.bot.send_message(
                     message.chat.id,
                     "🎁 Добро пожаловать в DrawlyBot!\\n"
-                    "Перейди по ссылке конкретного розыгрыша, чтобы принять участие."
+                    "Перейди по ссылке конкретного розыгрыша, чтобы принять участие.\\n\\n"
+                    f"Твой Telegram ID: <code>{user.id}</code>\\n"
+                    "Если ты администратор, но не видишь панель, проверь этот ID в настройках приложения."
                 )
 
         @self.bot.message_handler(commands=["panel"])
@@ -116,7 +119,8 @@ class DrawlyBot:
         def cancel_command(message):
             if self._admin_only(message):
                 self.bot.clear_step_handler_by_chat_id(message.chat.id)
-                self.bot.reply_to(message, "Текущий пошаговый сценарий отменён.")
+                self._broadcast_waiting.pop(message.from_user.id, None)
+                self.bot.reply_to(message, "Текущий сценарий отменён.")
 
         @self.bot.message_handler(commands=["list"])
         def list_giveaways(message):
@@ -166,8 +170,16 @@ class DrawlyBot:
         @self.bot.message_handler(commands=["broadcast"])
         def broadcast_command(message):
             if self._admin_only(message):
-                prompt = self.bot.reply_to(message, "Отправь текст рассылки. Он будет отправлен пользователям, которые ранее запускали бота.")
-                self.bot.register_next_step_handler(prompt, self._broadcast_message)
+                self._begin_broadcast(message)
+
+        @self.bot.message_handler(commands=["send"])
+        def send_broadcast_command(message):
+            if self._admin_only(message):
+                self._finish_broadcast(message)
+
+        @self.bot.message_handler(commands=["id"])
+        def show_telegram_id(message):
+            self.bot.reply_to(message, f"Твой Telegram ID: <code>{message.from_user.id}</code>")
 
         @self.bot.message_handler(func=lambda m: m.text == "➕ Создать розыгрыш")
         def create_button(message):
@@ -198,8 +210,14 @@ class DrawlyBot:
         @self.bot.message_handler(func=lambda m: m.text == "📢 Рассылка")
         def broadcast_button(message):
             if self._admin_only(message):
-                prompt = self.bot.reply_to(message, "Отправь текст рассылки. Получатели — пользователи, которые запускали бота.")
-                self.bot.register_next_step_handler(prompt, self._broadcast_message)
+                self._begin_broadcast(message)
+
+        @self.bot.message_handler(
+            content_types=["text", "photo", "video", "document", "audio", "voice", "animation", "video_note"],
+            func=lambda m: m.from_user.id in self._broadcast_waiting and not ((m.text or "").startswith("/"))
+        )
+        def collect_broadcast_item(message):
+            self._collect_broadcast_item(message)
 
         @self.bot.message_handler(func=lambda m: m.text == "📄 Экспорт участников")
         def export_button(message):
@@ -414,6 +432,52 @@ class DrawlyBot:
         data.name = f"drawlybot_giveaway_{giveaway['id']}_participants.csv"
         self.bot.send_document(chat_id, data,
             caption=f"Экспорт: {html.escape(giveaway['title'])}. Участников: {len(rows)}")
+
+    def _begin_broadcast(self, message):
+        self._broadcast_waiting[message.from_user.id] = []
+        self.bot.send_message(
+            message.chat.id,
+            "📢 <b>Создание рассылки</b>\\n"
+            "Отправь текст, файл или альбом (до 10 элементов). "
+            "Подпись к файлу тоже поддерживается.\\n"
+            "Когда закончишь, отправь /send. Для отмены — /cancel."
+        )
+
+    def _collect_broadcast_item(self, message):
+        items = self._broadcast_waiting.get(message.from_user.id)
+        if items is None:
+            return
+        if len(items) >= 10:
+            self.bot.reply_to(message, "Лимит — 10 сообщений/файлов. Отправь /send или /cancel.")
+            return
+        items.append((message.chat.id, message.message_id))
+        self.bot.reply_to(message, f"Добавлено: {len(items)}/10. Можно отправить ещё или /send.")
+
+    def _finish_broadcast(self, message):
+        items = self._broadcast_waiting.pop(message.from_user.id, None)
+        if not items:
+            self.bot.reply_to(message, "Рассылка пустая или уже завершена. Отправь /broadcast.")
+            return
+        targets = self.db.broadcast_targets()
+        sent, failed = 0, 0
+        self.bot.reply_to(message, f"Начинаю рассылку: {len(items)} элементов для {len(targets)} пользователей.")
+        for target in targets:
+            try:
+                for source_chat, source_message in items:
+                    self.bot.copy_message(target["telegram_id"], source_chat, source_message)
+                    time.sleep(0.04)
+                sent += 1
+            except Exception as exc:
+                failed += 1
+                if self._is_permanent_delivery_error(exc):
+                    self.db.set_user_blocked(target["telegram_id"])
+                else:
+                    self.db.log(0, "broadcast_delivery_error",
+                                f"{target['telegram_id']}:{type(exc).__name__}")
+        self.db.log(message.from_user.id, "broadcast_completed",
+                    f"sent={sent};failed={failed};items={len(items)}")
+        self.bot.send_message(message.chat.id,
+            f"✅ Рассылка завершена. Доставлено: {sent}; ошибок: {failed}.")
 
     def _broadcast_message(self, message):
         if not self.is_admin(message.from_user.id):
