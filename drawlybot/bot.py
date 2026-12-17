@@ -348,10 +348,14 @@ class DrawlyBot:
                 f"Место {place}: участник <b>№{participant['entry_number']}</b>"
                 for place, participant in enumerate(selected, 1))
             public_chat = self.config.public_results_chat_id
+            contact = self.contact_url()
+            personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
+            personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
             rows = self.db.finish_with_winners(
                 giveaway_id, [p["id"] for p in selected],
                 public_chat_id=public_chat or None,
                 public_message=announcement if public_chat else None,
+                winner_message=personal,
             )
             admin_notice = announcement
             if not public_chat:
@@ -361,18 +365,8 @@ class DrawlyBot:
                     self.bot.send_message(admin_id, admin_notice)
                 except Exception:
                     pass
-            contact = self.contact_url()
-            for row in rows:
-                personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
-                personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
-                try:
-                    self.bot.send_message(row["telegram_id"], personal)
-                except Exception as delivery_exc:
-                    if self._is_permanent_delivery_error(delivery_exc):
-                        self.db.set_user_blocked(row["telegram_id"])
-                    else:
-                        self.db.log(0, "winner_dm_error",
-                                    f"{giveaway_id}:{row['telegram_id']}:{type(delivery_exc).__name__}")
+            # Personal winner messages are persisted atomically with the result.
+            # The scheduler delivers them and retries temporary failures after restarts.
         except Exception as exc:
             error = type(exc).__name__ + ": " + str(exc)
             self.db.log(0, "draw_error", str(giveaway_id) + ": " + error)
@@ -459,6 +453,28 @@ class DrawlyBot:
                 self.db.mark_public_announcement_sent(item["id"])
                 self.db.log(0, "public_announcement_sent", str(item["giveaway_id"]))
 
+    def _publish_pending_winner_notifications(self):
+        for item in self.db.pending_winner_notifications():
+            try:
+                self.bot.send_message(item["telegram_id"], item["message"])
+            except Exception as exc:
+                if self._is_permanent_delivery_error(exc):
+                    self.db.set_user_blocked(item["telegram_id"])
+                    self.db.mark_winner_notification_sent(item["id"])
+                    self.db.log(0, "winner_notification_unavailable",
+                                f"{item['giveaway_id']}:{item['telegram_id']}")
+                else:
+                    retry_after = self._retry_after_seconds(exc)
+                    self.db.retry_winner_notification(
+                        item["id"], type(exc).__name__ + ": " + str(exc),
+                        delay_seconds=retry_after or None,
+                    )
+                    self.db.log(0, "winner_notification_retry",
+                                f"{item['giveaway_id']}:{type(exc).__name__}")
+            else:
+                self.db.mark_winner_notification_sent(item["id"])
+                self.db.log(0, "winner_notification_sent", str(item["giveaway_id"]))
+
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
             try:
@@ -467,6 +483,7 @@ class DrawlyBot:
                         break
                     self._complete_draw(giveaway)
                 self._publish_pending_announcements()
+                self._publish_pending_winner_notifications()
                 self._stop_event.wait(2)
             except Exception as exc:
                 self.db.log(0, "scheduler_error", type(exc).__name__ + ": " + str(exc))
