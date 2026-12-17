@@ -1,10 +1,12 @@
 import csv
+import threading
 import html
 import io
 import threading
 import time
 
 import telebot
+import time
 from telebot import types
 from .config import Config
 from .db import Database
@@ -171,19 +173,18 @@ class DrawlyBot:
         if not giveaway:
             self.bot.send_message(message.chat.id, "Нет закрытого розыгрыша для подведения итогов. Сначала закрой набор.")
             return
-        if not self.db.claim_draw(giveaway["id"]):
+        if not self.db.claim_draw(giveaway["id"], self.config.draw_delay_seconds):
             self.bot.send_message(message.chat.id, "Этот розыгрыш уже обрабатывается.")
             return
         self.db.log(message.from_user.id, "draw_started", str(giveaway["id"]))
         self.bot.send_message(message.chat.id,
             f"⏳ Розыгрыш «{html.escape(giveaway['title'])}» закрыт. Итоги будут опубликованы через "
             f"{self.config.draw_delay_seconds // 60} мин.")
-        threading.Thread(target=self._complete_draw,
-                         args=(giveaway["id"], giveaway["winner_count"], message.chat.id),
-                         daemon=True).start()
+        self.db.log(message.from_user.id, "draw_scheduled", str(giveaway["id"]))
 
-    def _complete_draw(self, giveaway_id, winner_count, admin_chat_id):
-        time.sleep(self.config.draw_delay_seconds)
+    def _complete_draw(self, giveaway):
+        giveaway_id = giveaway["id"]
+        winner_count = giveaway["winner_count"]
         try:
             participants = self.db.participants(giveaway_id)
             if not participants:
@@ -257,5 +258,16 @@ class DrawlyBot:
                 time.sleep(0.1)
         self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
+    def _draw_scheduler(self):
+        while True:
+            try:
+                for giveaway in self.db.due_draws():
+                    self._complete_draw(giveaway)
+                time.sleep(2)
+            except Exception as exc:
+                self.db.log(0, "scheduler_error", type(exc).__name__ + ": " + str(exc))
+                time.sleep(5)
+
     def run(self):
+        threading.Thread(target=self._draw_scheduler, daemon=True).start()
         self.bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
