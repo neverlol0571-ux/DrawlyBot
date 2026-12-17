@@ -109,6 +109,162 @@ class Database:
         finally:
             con.close()
 
+    def export_cloud_snapshot(self):
+        """Export giveaway state for the authenticated single-leader cloud sync."""
+        giveaways_out = []
+        participants_out = []
+        with self.connect() as con:
+            giveaways = con.execute("SELECT * FROM giveaways ORDER BY id").fetchall()
+            for giveaway in giveaways:
+                g = dict(giveaway)
+                participants = [
+                    dict(row) for row in con.execute(
+                        "SELECT * FROM participants WHERE giveaway_id=? ORDER BY entry_number",
+                        (g["id"],),
+                    ).fetchall()
+                ]
+                winners = [
+                    dict(row) for row in con.execute(
+                        """SELECT w.place,w.selected_at,p.id AS participant_id,p.telegram_id,
+                                  p.username,p.display_name,p.entry_number
+                           FROM winners w JOIN participants p ON p.id=w.participant_id
+                           WHERE w.giveaway_id=? ORDER BY w.place""",
+                        (g["id"],),
+                    ).fetchall()
+                ]
+                payload = {
+                    "giveaway": g,
+                    "participants": participants,
+                    "winners": winners,
+                }
+                giveaways_out.append({
+                    "giveaway_id": str(g["id"]),
+                    "title": g["title"],
+                    "description": g["description"],
+                    "status": g["status"],
+                    "max_winners": g["winner_count"],
+                    "scheduled_close_at": g["scheduled_close_at"],
+                    "closed_at": g["closed_at"],
+                    "drawn_at": g["finished_at"],
+                    "winner_ids": [int(row["telegram_id"]) for row in winners],
+                    "local_revision": 1,
+                    "payload": payload,
+                })
+                for participant in participants:
+                    participants_out.append({
+                        "giveaway_id": str(g["id"]),
+                        "telegram_id": int(participant["telegram_id"]),
+                        "username": participant["username"],
+                        "display_name": participant["display_name"],
+                        "entry_number": int(participant["entry_number"]),
+                        "created_at": participant["joined_at"],
+                        "payload": participant,
+                    })
+        return {"giveaways": giveaways_out, "participants": participants_out}
+
+    def merge_cloud_snapshot(self, snapshot):
+        """Merge cloud giveaway state into this device without deleting local records."""
+        import json
+        if isinstance(snapshot, str):
+            snapshot = json.loads(snapshot or "{}")
+        if not isinstance(snapshot, dict):
+            raise ValueError("Некорректный облачный снимок")
+        giveaways = snapshot.get("giveaways") or []
+        participants = snapshot.get("participants") or []
+        if not isinstance(giveaways, list) or not isinstance(participants, list):
+            raise ValueError("Некорректный формат облачного снимка")
+        merged_giveaways = 0
+        merged_participants = 0
+        status_rank = {"open": 0, "closed": 1, "drawing": 2, "finished": 3}
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            for item in giveaways:
+                payload = item.get("payload") or {}
+                row = payload.get("giveaway") or {}
+                if not row:
+                    continue
+                giveaway_id = int(item.get("giveaway_id") or row.get("id"))
+                current = con.execute(
+                    "SELECT status FROM giveaways WHERE id=?", (giveaway_id,)
+                ).fetchone()
+                if current is None:
+                    columns = [
+                        "id", "token", "title", "description", "status", "winner_count",
+                        "created_at", "closed_at", "finished_at", "draw_started_at",
+                        "draw_due_at", "draw_attempts", "draw_next_attempt_at",
+                        "draw_last_error", "scheduled_close_at", "close_reminders_sent",
+                    ]
+                    values = [row.get(column) for column in columns]
+                    con.execute(
+                        "INSERT OR IGNORE INTO giveaways(" + ",".join(columns) + ") VALUES(" +
+                        ",".join("?" for _ in columns) + ")",
+                        values,
+                    )
+                else:
+                    remote_status = str(row.get("status") or "open")
+                    local_status = str(current["status"])
+                    chosen_status = remote_status if status_rank.get(remote_status, 0) >= status_rank.get(local_status, 0) else local_status
+                    con.execute("""UPDATE giveaways SET
+                        title=?,description=?,status=?,
+                        winner_count=?,closed_at=COALESCE(?,closed_at),
+                        finished_at=COALESCE(?,finished_at),
+                        draw_started_at=COALESCE(?,draw_started_at),
+                        draw_due_at=COALESCE(?,draw_due_at),
+                        scheduled_close_at=COALESCE(?,scheduled_close_at),
+                        close_reminders_sent=CASE WHEN ? IS NOT NULL THEN ? ELSE close_reminders_sent END
+                        WHERE id=?""",
+                        (
+                            row.get("title",""), row.get("description",""), chosen_status,
+                            row.get("winner_count",1), row.get("closed_at"),
+                            row.get("finished_at"), row.get("draw_started_at"),
+                            row.get("draw_due_at"), row.get("scheduled_close_at"),
+                            row.get("close_reminders_sent"), row.get("close_reminders_sent"),
+                            giveaway_id,
+                        ),
+                    )
+                merged_giveaways += 1
+
+                for participant in payload.get("participants") or []:
+                    telegram_id = int(participant["telegram_id"])
+                    existing = con.execute(
+                        "SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=?",
+                        (giveaway_id, telegram_id),
+                    ).fetchone()
+                    if existing:
+                        con.execute("""UPDATE participants SET username=?,display_name=?
+                            WHERE id=?""",
+                            (participant.get("username"), participant.get("display_name") or str(telegram_id), existing["id"]))
+                    else:
+                        preferred_id = participant.get("id")
+                        columns = ["giveaway_id","telegram_id","username","display_name","entry_number","joined_at"]
+                        values = [giveaway_id, telegram_id, participant.get("username"),
+                                  participant.get("display_name") or str(telegram_id),
+                                  int(participant.get("entry_number") or 1),
+                                  participant.get("joined_at") or "CURRENT_TIMESTAMP"]
+                        if preferred_id is not None and not con.execute(
+                            "SELECT 1 FROM participants WHERE id=?", (int(preferred_id),)
+                        ).fetchone():
+                            columns.insert(0,"id")
+                            values.insert(0,int(preferred_id))
+                        con.execute(
+                            "INSERT OR IGNORE INTO participants(" + ",".join(columns) + ") VALUES(" +
+                            ",".join("?" for _ in columns) + ")",
+                            values,
+                        )
+                    merged_participants += 1
+
+                for winner in payload.get("winners") or []:
+                    participant = con.execute(
+                        "SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=?",
+                        (giveaway_id, int(winner["telegram_id"])),
+                    ).fetchone()
+                    if participant:
+                        con.execute("""INSERT OR IGNORE INTO winners
+                            (giveaway_id,participant_id,place,selected_at) VALUES(?,?,?,?)""",
+                            (giveaway_id, participant["id"], int(winner["place"]),
+                             winner.get("selected_at") or "CURRENT_TIMESTAMP"))
+        return {"giveaways": merged_giveaways, "participants": merged_participants}
+
     def backup_to(self, destination_path):
         """Create a consistent SQLite snapshot while the bot may still be running."""
         destination_path = os.path.abspath(destination_path)
