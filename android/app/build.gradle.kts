@@ -13,6 +13,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        ndk {
+            // Основная архитектура современных Android-телефонов и x86_64 для эмуляторов.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
     sourceSets.getByName("main").python.srcDir("../../")
     buildFeatures { compose = true }
