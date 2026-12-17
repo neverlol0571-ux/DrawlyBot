@@ -108,8 +108,6 @@ begin
       'giveaways', jsonb_array_length(coalesce(p_payload->'giveaways','[]'::jsonb)),
       'participants', jsonb_array_length(coalesce(p_payload->'participants','[]'::jsonb))
     );
-    end loop;
-    return jsonb_build_object('ok', true);
   end if;
 
   raise exception 'unsupported_action';
