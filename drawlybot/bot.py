@@ -400,14 +400,26 @@ class DrawlyBot:
                 tzinfo=timezone.utc
             ).astimezone(timezone(timedelta(hours=3)))
             local_text = local_dt.strftime("%d.%m.%Y в %H:%M")
+            remaining_seconds = max(0, int((local_dt - datetime.now(timezone(timedelta(hours=3)))).total_seconds()))
+            days, remainder = divmod(remaining_seconds, 86400)
+            hours, remainder = divmod(remainder, 3600)
+            minutes = remainder // 60
+            if days:
+                remaining_text = f"{days} дн. {hours} ч. {minutes} мин."
+            elif hours:
+                remaining_text = f"{hours} ч. {minutes} мин."
+            else:
+                remaining_text = f"{minutes} мин."
         except (ValueError, TypeError):
             local_text = str(utc_value)
+            remaining_text = "время рассчитывается"
         message = (
             "🕒 <b>ВРЕМЯ ЗАКРЫТИЯ РОЗЫГРЫША НАЗНАЧЕНО</b>\n"
             f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
             f"🏆 Победителей: <b>{giveaway['winner_count']}</b>\n"
             f"📝 Описание: {html.escape(giveaway['description']) if giveaway['description'] else '—'}\n"
             f"⏰ Закрытие набора по Москве: <b>{local_text}</b>\n"
+            f"⌛ До закрытия осталось: <b>{remaining_text}</b>\n"
             "📣 Напоминания будут опубликованы автоматически."
         )
         event_key = "schedule_" + str(utc_value).replace(":", "").replace(" ", "_")
