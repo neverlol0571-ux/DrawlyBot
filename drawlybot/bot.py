@@ -15,6 +15,8 @@ class DrawlyBot:
     def __init__(self, config: Config):
         self.config = config
         self.db = Database(config.database_path)
+        # Clean legacy admin entries from unfinished giveaways as well.
+        self.db.remove_admin_participants(config.admin_ids)
         self._stop_event = threading.Event()
         self._broadcast_waiting = {}
         self.bot = telebot.TeleBot(config.bot_token, parse_mode="HTML")
