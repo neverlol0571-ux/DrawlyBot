@@ -3,7 +3,7 @@
 insert into drawlybot.device_auth(singleton, secret_hash, rotated_at)
 values (
   true,
-  'd063c09a361ef5348e5c988a19160f039018e58ab4fe5c416c9ac5e47617b9b2',
+  '2d4ece457663513752a99871bdd908c9865679e440dfa5c943b43c7ded6a4da6',
   now()
 )
 on conflict (singleton) do update
