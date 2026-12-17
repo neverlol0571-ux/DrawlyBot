@@ -79,10 +79,10 @@ class DrawlyBot:
                         f"Твой номер: <b>№{number}</b>."
                     )
                 else:
-                    intro = f"🎉 Регистрация в розыгрыше <b>{html.escape(giveaway['title'])}</b> успешна!\\n"
+                    intro = f"🎉 Регистрация в розыгрыше <b>{html.escape(giveaway['title'])}</b> успешна!\n"
                     if giveaway["description"]:
                         intro += f"\\n{html.escape(giveaway['description'])}\\n"
-                    intro += f"\\nТвой номер: <b>№{number}</b>."
+                    intro += f"\nТвой номер: <b>№{number}</b>."
                     self.bot.reply_to(message, intro)
                 return
             self.bot.reply_to(message, "🎁 Добро пожаловать в DrawlyBot!\nПерейди по ссылке конкретного розыгрыша, чтобы принять участие.")
@@ -101,7 +101,8 @@ class DrawlyBot:
         @self.bot.message_handler(commands=["cancel"])
         def cancel_command(message):
             if self._admin_only(message):
-                self.bot.reply_to(message, "Если создание розыгрыша было начато, оно отменено. Новых записей не создано.")
+                self.bot.clear_step_handler_by_chat_id(message.chat.id)
+                self.bot.reply_to(message, "Текущий пошаговый сценарий отменён.")
 
         @self.bot.message_handler(commands=["list"])
         def list_giveaways(message):
@@ -410,6 +411,9 @@ class DrawlyBot:
         if not self.is_admin(message.from_user.id):
             return
         body = (message.text or "").strip()
+        if body.lower() == "/cancel":
+            self.bot.reply_to(message, "Рассылка отменена.")
+            return
         if not body or body.startswith("/"):
             self.bot.reply_to(message, "Рассылка отменена: нужен обычный текст.")
             return
