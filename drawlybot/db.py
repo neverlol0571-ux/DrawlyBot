@@ -204,6 +204,22 @@ class Database:
         with self.connect() as con:
             return con.execute("SELECT COUNT(*) n FROM participants WHERE giveaway_id=?", (giveaway_id,)).fetchone()["n"]
 
+    def remove_admin_participants(self, admin_ids):
+        ids = sorted({int(value) for value in admin_ids})
+        if not ids:
+            return 0
+        marks = ",".join("?" for _ in ids)
+        with self.connect() as con:
+            cur = con.execute(
+                f"""DELETE FROM participants
+                    WHERE telegram_id IN ({marks})
+                    AND giveaway_id IN (
+                        SELECT id FROM giveaways WHERE status IN ('open','closed','drawing')
+                    )""",
+                tuple(ids),
+            )
+            return cur.rowcount
+
     def participants(self, giveaway_id):
         with self.connect() as con:
             return con.execute("SELECT * FROM participants WHERE giveaway_id=? ORDER BY entry_number",
