@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
                 var title by remember { mutableStateOf("") }
                 var description by remember { mutableStateOf("") }
                 var winnerCount by remember { mutableStateOf("1") }
+                var closeAt by remember { mutableStateOf("") }
+                var scheduleGiveawayId by remember { mutableStateOf("") }
                 var broadcastText by remember { mutableStateOf("") }
                 var attachments by remember { mutableStateOf<List<File>>(emptyList()) }
                 onFilesChanged = { attachments = it }
@@ -189,11 +191,28 @@ class MainActivity : ComponentActivity() {
                                     Text("📚 Розыгрыши", style = MaterialTheme.typography.titleLarge)
                                     TextButton(onClick = { refreshGiveaways() }) { Text("Обновить") }
                                 }
+                                OutlinedTextField(
+                                    scheduleGiveawayId, { scheduleGiveawayId = it.filter(Char::isDigit) },
+                                    label = { Text("ID розыгрыша для автозакрытия") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                                )
+                                OutlinedTextField(
+                                    closeAt, { closeAt = it },
+                                    label = { Text("Закрыть по Москве: ГГГГ-ММ-ДД ЧЧ:ММ") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                                )
+                                Button(enabled = !busy && scheduleGiveawayId.isNotBlank() && closeAt.isNotBlank(), onClick = {
+                                    runtimeCall("app_schedule_close", scheduleGiveawayId.toIntOrNull() ?: 0, closeAt) {
+                                        message = it
+                                        if (!it.startsWith("ОШИБКА:")) { closeAt = ""; refreshGiveaways() }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Назначить автозакрытие") }
                                 if (giveaways.isEmpty()) Text("Нажми «Обновить», чтобы загрузить список.")
                                 giveaways.forEach { item ->
                                     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                                         Text("#${item.optInt("id")} · ${item.optString("title")}", style = MaterialTheme.typography.titleMedium)
                                         Text("Статус: ${item.optString("status")} · участников: ${item.optInt("participants")} · победителей: ${item.optInt("winners")}")
+                                        if (item.optString("scheduled_close_at").isNotBlank()) Text("Автозакрытие назначено (МСК): ${item.optString("scheduled_close_at")}", color = MaterialTheme.colorScheme.secondary)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (item.optString("status") == "open") OutlinedButton(enabled = !busy, onClick = {
                                                 runtimeCall("app_close_giveaway", item.optInt("id")) { message = it; refreshGiveaways() }
@@ -235,7 +254,7 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(developer, { developer = it.filter(Char::isDigit) }, label = { Text("Telegram ID разработчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(client, { client = it.filter(Char::isDigit) }, label = { Text("Telegram ID заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(username, { username = it.removePrefix("@") }, label = { Text("Username заказчика") }, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(channel, { channel = it }, label = { Text("Канал итогов (необязательно)") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(channel, { channel = it }, label = { Text("ID каналов через запятую (бот — администратор)") }, modifier = Modifier.fillMaxWidth())
                                 Text("Оба администратора получают одинаковые права управления. Сохрани настройки кнопкой «Запустить».", style = MaterialTheme.typography.bodySmall)
                             }
                         }
