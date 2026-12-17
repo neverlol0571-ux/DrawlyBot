@@ -113,6 +113,17 @@ class Database:
             return con.execute(f"SELECT * FROM giveaways WHERE status IN ({marks}) ORDER BY id DESC LIMIT 1",
                                tuple(statuses)).fetchone()
 
+    def list_giveaways(self, limit=10):
+        with self.connect() as con:
+            return con.execute("""
+                SELECT g.*, COUNT(p.id) AS participant_count
+                FROM giveaways g
+                LEFT JOIN participants p ON p.giveaway_id=g.id
+                GROUP BY g.id
+                ORDER BY g.id DESC
+                LIMIT ?
+            """, (max(1, min(int(limit), 50)),)).fetchall()
+
     def join(self, giveaway_id, telegram_id, username, display_name):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
