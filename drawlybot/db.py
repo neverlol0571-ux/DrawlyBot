@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS giveaways (
  status TEXT NOT NULL CHECK(status IN ('open','closed','drawing','finished')),
  winner_count INTEGER NOT NULL DEFAULT 1 CHECK(winner_count > 0),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT,
- finished_at TEXT, draw_started_at TEXT
+ finished_at TEXT, draw_started_at TEXT, draw_due_at TEXT
 );
 CREATE TABLE IF NOT EXISTS participants (
  id INTEGER PRIMARY KEY AUTOINCREMENT, giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
@@ -41,8 +41,9 @@ class Database:
         with self.connect() as con:
             con.executescript(SCHEMA)
             cols = {r["name"] for r in con.execute("PRAGMA table_info(giveaways)")}
-            if "draw_started_at" not in cols:
-                con.execute("ALTER TABLE giveaways ADD COLUMN draw_started_at TEXT")
+            for column in ("draw_started_at", "draw_due_at"):
+                if column not in cols:
+                    con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} TEXT")
 
     @contextmanager
     def connect(self):
@@ -120,11 +121,18 @@ class Database:
                               (giveaway_id,))
             return cur.rowcount == 1
 
-    def claim_draw(self, giveaway_id):
+    def claim_draw(self, giveaway_id, delay_seconds=300):
         with self.connect() as con:
-            cur = con.execute("UPDATE giveaways SET status='drawing',draw_started_at=CURRENT_TIMESTAMP WHERE id=? AND status='closed'",
-                              (giveaway_id,))
+            cur = con.execute("""UPDATE giveaways SET status='drawing',
+                draw_started_at=CURRENT_TIMESTAMP,
+                draw_due_at=datetime('now', '+' || ? || ' seconds')
+                WHERE id=? AND status='closed'""", (max(0, int(delay_seconds)), giveaway_id))
             return cur.rowcount == 1
+
+    def due_draws(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM giveaways WHERE status='drawing'
+                AND draw_due_at IS NOT NULL AND draw_due_at<=CURRENT_TIMESTAMP ORDER BY id""").fetchall()
 
     def finish_empty(self, giveaway_id):
         with self.connect() as con:
