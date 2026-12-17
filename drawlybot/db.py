@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS giveaways (
  winner_count INTEGER NOT NULL DEFAULT 1 CHECK(winner_count > 0),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT,
  finished_at TEXT, draw_started_at TEXT, draw_due_at TEXT,
- draw_attempts INTEGER NOT NULL DEFAULT 0, draw_next_attempt_at TEXT, draw_last_error TEXT
+ draw_attempts INTEGER NOT NULL DEFAULT 0, draw_next_attempt_at TEXT, draw_last_error TEXT,
+ scheduled_close_at TEXT, close_reminders_sent TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS participants (
  id INTEGER PRIMARY KEY AUTOINCREMENT, giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
@@ -66,6 +67,10 @@ class Database:
                     con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} TEXT")
             if "draw_attempts" not in cols:
                 con.execute("ALTER TABLE giveaways ADD COLUMN draw_attempts INTEGER NOT NULL DEFAULT 0")
+            if "scheduled_close_at" not in cols:
+                con.execute("ALTER TABLE giveaways ADD COLUMN scheduled_close_at TEXT")
+            if "close_reminders_sent" not in cols:
+                con.execute("ALTER TABLE giveaways ADD COLUMN close_reminders_sent TEXT NOT NULL DEFAULT ''")
             con.execute("""UPDATE giveaways
                 SET draw_due_at=datetime(COALESCE(draw_started_at,CURRENT_TIMESTAMP), '+300 seconds')
                 WHERE status='drawing' AND draw_due_at IS NULL""")
@@ -157,6 +162,42 @@ class Database:
             con.execute("INSERT INTO participants(giveaway_id,telegram_id,username,display_name,entry_number) VALUES(?,?,?,?,?)",
                         (giveaway_id, telegram_id, username, display_name[:120], number))
             return number, "joined"
+
+    def set_scheduled_close(self, giveaway_id, utc_datetime):
+        """Persist a UTC close deadline for an open giveaway."""
+        with self.connect() as con:
+            cur = con.execute(
+                """UPDATE giveaways SET scheduled_close_at=?, close_reminders_sent=''
+                   WHERE id=? AND status='open'""",
+                (utc_datetime, giveaway_id),
+            )
+            return cur.rowcount == 1
+
+    def scheduled_open_giveaways(self):
+        with self.connect() as con:
+            return con.execute(
+                """SELECT * FROM giveaways
+                   WHERE status='open' AND scheduled_close_at IS NOT NULL
+                   ORDER BY scheduled_close_at"""
+            ).fetchall()
+
+    def mark_close_reminder_sent(self, giveaway_id, minute_mark):
+        mark = f"|{int(minute_mark)}|"
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT close_reminders_sent FROM giveaways WHERE id=? AND status='open'",
+                (giveaway_id,),
+            ).fetchone()
+            if not row:
+                return False
+            sent = row["close_reminders_sent"] or ""
+            if mark in sent:
+                return False
+            cur = con.execute(
+                "UPDATE giveaways SET close_reminders_sent=? WHERE id=? AND status='open'",
+                (sent + mark, giveaway_id),
+            )
+            return cur.rowcount == 1
 
     def close_giveaway(self, giveaway_id):
         with self.connect() as con:
