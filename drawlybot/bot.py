@@ -149,7 +149,7 @@ class DrawlyBot:
                 return
             prompt = self.bot.reply_to(
                 message,
-                "⏰ Отправь ID розыгрыша, дату и время по Москве.\\n"
+                "⏰ Отправь ID розыгрыша, дату и время по Москве.\n"
                 "Формат: <code>12 2026-12-20 19:30</code>",
             )
             self.bot.register_next_step_handler(prompt, self._schedule_from_panel)
