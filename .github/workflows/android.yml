@@ -67,6 +67,29 @@ jobs:
         shell: bash
         run: set -o pipefail; gradle --no-daemon :app:assembleDebug 2>&1 | tee android-build-output.log
         working-directory: android
+      - name: Prepare persistent release keystore
+        if: ${{ secrets.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        env:
+          DRAWLYBOT_KEYSTORE_BASE64: ${{ secrets.DRAWLYBOT_KEYSTORE_BASE64 }}
+        run: |
+          echo "$DRAWLYBOT_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/drawlybot-release.jks"
+      - name: Assemble signed release APK
+        if: ${{ secrets.DRAWLYBOT_KEYSTORE_BASE64 != '' && secrets.DRAWLYBOT_STORE_PASSWORD != '' && secrets.DRAWLYBOT_KEY_ALIAS != '' && secrets.DRAWLYBOT_KEY_PASSWORD != '' }}
+        env:
+          DRAWLYBOT_KEYSTORE_PATH: ${{ runner.temp }}/drawlybot-release.jks
+          DRAWLYBOT_STORE_PASSWORD: ${{ secrets.DRAWLYBOT_STORE_PASSWORD }}
+          DRAWLYBOT_KEY_ALIAS: ${{ secrets.DRAWLYBOT_KEY_ALIAS }}
+          DRAWLYBOT_KEY_PASSWORD: ${{ secrets.DRAWLYBOT_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+        working-directory: android
+      - name: Upload signed release APK
+        if: ${{ secrets.DRAWLYBOT_KEYSTORE_BASE64 != '' && secrets.DRAWLYBOT_STORE_PASSWORD != '' && secrets.DRAWLYBOT_KEY_ALIAS != '' && secrets.DRAWLYBOT_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawlyBot-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload Android build log
         if: always()
         uses: actions/upload-artifact@v4
