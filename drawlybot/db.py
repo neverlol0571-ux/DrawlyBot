@@ -44,6 +44,9 @@ class Database:
             for column in ("draw_started_at", "draw_due_at"):
                 if column not in cols:
                     con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} TEXT")
+            con.execute("""UPDATE giveaways
+                SET draw_due_at=datetime(COALESCE(draw_started_at,CURRENT_TIMESTAMP), '+300 seconds')
+                WHERE status='drawing' AND draw_due_at IS NULL""")
 
     @contextmanager
     def connect(self):
