@@ -100,17 +100,17 @@ class DrawlyBot:
                 role = "разработчик" if user.id == self.config.developer_id else "заказчик"
                 self.bot.send_message(
                     message.chat.id,
-                    f"🛠 <b>Панель администратора DrawlyBot</b>\\n"
-                    f"Роль: <b>{role}</b>\\n"
+                    f"🛠 <b>Панель администратора DrawlyBot</b>\n"
+                    f"Роль: <b>{role}</b>\n"
                     "Выбери действие в меню ниже.",
                     reply_markup=self._panel_keyboard(),
                 )
             else:
                 self.bot.send_message(
                     message.chat.id,
-                    "🎁 Добро пожаловать в DrawlyBot!\\n"
-                    "Перейди по ссылке конкретного розыгрыша, чтобы принять участие.\\n\\n"
-                    f"Твой Telegram ID: <code>{user.id}</code>\\n"
+                    "🎁 Добро пожаловать в DrawlyBot!\n"
+                    "Перейди по ссылке конкретного розыгрыша, чтобы принять участие.\n\n"
+                    f"Твой Telegram ID: <code>{user.id}</code>\n"
                     "Если ты администратор, но не видишь панель, проверь этот ID в настройках приложения."
                 )
 
@@ -503,9 +503,9 @@ class DrawlyBot:
         self._broadcast_waiting[message.from_user.id] = []
         self.bot.send_message(
             message.chat.id,
-            "📢 <b>Создание рассылки</b>\\n"
+            "📢 <b>Создание рассылки</b>\n"
             "Отправь текст, файл или альбом (до 10 элементов). "
-            "Подпись к файлу тоже поддерживается.\\n"
+            "Подпись к файлу тоже поддерживается.\n"
             "Когда закончишь, отправь /send. Для отмены — /cancel."
         )
 
@@ -686,8 +686,8 @@ class DrawlyBot:
             due_mark = min((mark for mark in reminder_marks if remaining <= mark * 60), default=None)
             if due_mark is not None and self.db.mark_close_reminder_sent(giveaway["id"], due_mark):
                 text = (
-                    f"⏰ <b>Скоро закрытие набора!</b>\\n"
-                    f"🎁 <b>{html.escape(giveaway['title'])}</b>\\n"
+                    f"⏰ <b>Скоро закрытие набора!</b>\n"
+                    f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
                     f"До закрытия осталось примерно <b>{due_mark} мин.</b>"
                 )
                 for channel in channels:
