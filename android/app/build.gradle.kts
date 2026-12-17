@@ -1,12 +1,6 @@
 import org.gradle.api.tasks.Sync
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
-val releaseSigningReady =
-    !System.getenv("DRAWLYBOT_KEYSTORE_PATH").isNullOrBlank() &&
-    !System.getenv("DRAWLYBOT_STORE_PASSWORD").isNullOrBlank() &&
-    !System.getenv("DRAWLYBOT_KEY_ALIAS").isNullOrBlank() &&
-    !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
-
 
 plugins {
     id("com.android.application")
@@ -14,6 +8,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.chaquo.python")
 }
+
+val releaseSigningReady =
+    !System.getenv("DRAWLYBOT_KEYSTORE_PATH").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_STORE_PASSWORD").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_KEY_ALIAS").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
+
 android {
     namespace = "studio.minereal.drawlybot"
     compileSdk = 35
