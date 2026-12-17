@@ -122,9 +122,15 @@ class BotService : Service() {
                     handler.post(statusPoll)
                 }
             } catch (error: Exception) {
+                val message = error.message ?: "неизвестно"
                 handler.post {
                     getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, notification("Ошибка запуска: " + (error.message ?: "неизвестно")))
+                        .notify(NOTIFICATION_ID, notification("Ошибка запуска: $message"))
+                    sendBroadcast(
+                        Intent(ACTION_STATUS).setPackage(packageName)
+                            .putExtra("status", "Ошибка запуска: $message")
+                            .putExtra("stats", runtimeStatsSnapshot())
+                    )
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -160,6 +166,17 @@ class BotService : Service() {
                 }
             }
         }, "DrawlyBotStop").start()
+    }
+
+    private fun runtimeStatsSnapshot(): String {
+        return try {
+            if (Python.isStarted()) {
+                Python.getInstance().getModule("drawlybot.android_runtime")
+                    .callAttr("runtime_stats_json").toString()
+            } else "{}"
+        } catch (_: Exception) {
+            "{}"
+        }
     }
 
     private fun notification(message: String): Notification =
