@@ -22,7 +22,7 @@ Supported actions:
 - The Edge Function is deployed with JWT verification disabled only because it performs its own bearer-key validation.
 - The RPC is SECURITY DEFINER with a fixed empty search_path and EXECUTE revoked from PUBLIC, anon and authenticated; only service_role can invoke it.
 - Do not ship the service-role key in the APK or Python package. The Android app only sends the shared DrawlyBot control key to the Edge Function.
-- The device-auth hash still needs secure provisioning before the endpoint can authorize any device. Until that is done, requests fail closed.
+- The device-auth hash must be provisioned before pairing works. Run `supabase/setup-cloud-control.sql` once in the Supabase SQL Editor, then enter the matching raw key in the encrypted cloud-key field on both phones.
 - The Android foreground service now includes a cloud heartbeat/lease/command polling loop, a persistent per-installation device ID, and an encrypted control-key field. Both phones must keep DrawlyBot's foreground cloud-control service active; the second phone can stay in standby while the elected leader runs Telegram polling.
 - The `drawlybot.device_auth` singleton must contain the SHA-256 hash of the shared control key before pairing works. The current project inspection showed this table has no provisioned key yet, so the app will reject cloud calls until the key is provisioned securely.
 - Cloud backup/restore and replication of the SQLite giveaway/participant database are still pending. Current cloud controls synchronize desired bot state and commands only; they do not yet synchronize giveaway records between devices.
