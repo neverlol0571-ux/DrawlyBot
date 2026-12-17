@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from drawlybot.db import Database
 
+
 class DatabaseTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -28,6 +29,31 @@ class DatabaseTests(unittest.TestCase):
         number, status = self.db.join(self.gid, 456, "b", "B")
         self.assertEqual(number, 2)
         self.assertEqual(status, "joined")
+
+    def test_closed_giveaway_rejects_registration(self):
+        self.assertTrue(self.db.close_giveaway(self.gid))
+        self.assertEqual(self.db.join(self.gid, 999, "x", "X"), (None, "closed"))
+
+    def test_draw_can_only_be_claimed_once(self):
+        self.db.close_giveaway(self.gid)
+        self.assertTrue(self.db.claim_draw(self.gid))
+        self.assertFalse(self.db.claim_draw(self.gid))
+
+    def test_broadcast_targets_are_users_who_started_bot(self):
+        self.db.remember_user(101, "first", "First")
+        self.db.remember_user(202, "second", "Second")
+        self.db.set_user_blocked(202)
+        self.assertEqual([r["telegram_id"] for r in self.db.broadcast_targets()], [101])
+
+    def test_stats_count_registered_users_and_activity(self):
+        self.db.remember_user(101, "first", "First")
+        self.db.remember_user(202, "second", "Second")
+        self.db.join(self.gid, 101, "first", "First")
+        stats = self.db.stats()
+        self.assertEqual(stats["users"], 2)
+        self.assertEqual(stats["entries"], 1)
+        self.assertEqual(stats["active"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
