@@ -189,19 +189,21 @@ class DrawlyBot:
             participants = self.db.participants(giveaway_id)
             if not participants:
                 self.db.finish_empty(giveaway_id)
-                self.bot.send_message(admin_chat_id, "В розыгрыше нет участников. Розыгрыш завершён без победителя.")
+                for admin_id in self.config.admin_ids:
+                    try:
+                        self.bot.send_message(admin_id, "В розыгрыше нет участников. Розыгрыш завершён без победителя.")
+                    except Exception:
+                        pass
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
             rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in selected])
-            announcement = "🏆 <b>Итоги розыгрыша!</b>\n" + "\n".join(
+            announcement = "🏆 <b>Итоги розыгрыша!</b>\\n" + "\\n".join(
                 f"Место {r['place']}: участник <b>№{r['entry_number']}</b>" for r in rows)
-            self.bot.send_message(admin_chat_id, announcement)
             for admin_id in self.config.admin_ids:
-                if admin_id != admin_chat_id:
-                    try:
-                        self.bot.send_message(admin_id, announcement)
-                    except Exception:
-                        pass
+                try:
+                    self.bot.send_message(admin_id, announcement)
+                except Exception:
+                    pass
             contact = self.contact_url()
             for row in rows:
                 personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
@@ -209,14 +211,14 @@ class DrawlyBot:
                 try:
                     self.bot.send_message(row["telegram_id"], personal)
                 except Exception:
-                    # Winner notification can fail if the user blocked the bot; the public result remains valid.
                     self.db.set_user_blocked(row["telegram_id"])
         except Exception as exc:
-            self.db.log(0, "draw_error", f"{giveaway_id}: {type(exc).__name__}: {exc}")
-            try:
-                self.bot.send_message(admin_chat_id, "Не удалось завершить жеребьёвку. Событие записано в журнал; проверь базу и логи.")
-            except Exception:
-                pass
+            self.db.log(0, "draw_error", str(giveaway_id) + ": " + type(exc).__name__ + ": " + str(exc))
+            for admin_id in self.config.admin_ids:
+                try:
+                    self.bot.send_message(admin_id, "Не удалось завершить жеребьёвку. Событие записано в журнал; проверь базу и логи.")
+                except Exception:
+                    pass
 
     def _export_latest(self, chat_id):
         giveaway = self.db.latest(["open", "closed", "drawing", "finished"])
