@@ -187,6 +187,7 @@ class DrawlyBot:
             participants = self.db.participants(giveaway_id)
             if not participants:
                 self.db.finish_empty(giveaway_id)
+                self.db.log(0, "draw_finished_empty", str(giveaway_id))
                 for admin_id in self.config.admin_ids:
                     try:
                         self.bot.send_message(admin_id, "В розыгрыше нет участников. Розыгрыш завершён без победителя.")
@@ -195,7 +196,7 @@ class DrawlyBot:
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
             rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in selected])
-            announcement = "🏆 <b>Итоги розыгрыша!</b>\\n" + "\\n".join(
+            announcement = "🏆 <b>Итоги розыгрыша!</b>\n" + "\n".join(
                 f"Место {r['place']}: участник <b>№{r['entry_number']}</b>" for r in rows)
             for admin_id in self.config.admin_ids:
                 try:
@@ -211,7 +212,12 @@ class DrawlyBot:
                 except Exception:
                     self.db.set_user_blocked(row["telegram_id"])
         except Exception as exc:
-            self.db.log(0, "draw_error", str(giveaway_id) + ": " + type(exc).__name__ + ": " + str(exc))
+            error = type(exc).__name__ + ": " + str(exc)
+            self.db.log(0, "draw_error", str(giveaway_id) + ": " + error)
+            try:
+                self.db.schedule_draw_retry(giveaway_id, error)
+            except Exception as retry_exc:
+                self.db.log(0, "draw_retry_error", str(giveaway_id) + ": " + type(retry_exc).__name__)
             for admin_id in self.config.admin_ids:
                 try:
                     self.bot.send_message(admin_id, "Не удалось завершить жеребьёвку. Событие записано в журнал; проверь базу и логи.")
