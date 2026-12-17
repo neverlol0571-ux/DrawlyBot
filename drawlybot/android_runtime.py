@@ -1,8 +1,7 @@
 """Android entrypoint for the embedded Chaquopy runtime."""
 import json
 import threading
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timezone, timedelta
 from .bot import DrawlyBot
 from .config import Config
 from .db import Database
@@ -138,7 +137,7 @@ def app_schedule_close(giveaway_id, moscow_datetime):
         raise RuntimeError("Сначала запусти Telegram-бота")
     try:
         local_dt = datetime.strptime(str(moscow_datetime).strip(), "%Y-%m-%d %H:%M")
-        local_dt = local_dt.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+        local_dt = local_dt.replace(tzinfo=timezone(timedelta(hours=3)))
     except ValueError as exc:
         raise ValueError("Формат времени: ГГГГ-ММ-ДД ЧЧ:ММ по Москве") from exc
     if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
