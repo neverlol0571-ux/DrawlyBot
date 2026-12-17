@@ -3,8 +3,7 @@ import html
 import io
 import threading
 import time
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timezone, timedelta
 
 import telebot
 from telebot import types
@@ -154,7 +153,7 @@ class DrawlyBot:
             try:
                 giveaway_id = int(parts[1])
                 local_dt = datetime.strptime(parts[2], "%Y-%m-%d %H:%M").replace(
-                    tzinfo=ZoneInfo("Europe/Moscow")
+                    tzinfo=timezone(timedelta(hours=3))
                 )
                 utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             except (ValueError, TypeError):
