@@ -94,5 +94,10 @@ class BotService : Service() {
             .setOngoing(true)
             .build()
 
+    override fun onDestroy() {
+        stopPythonBot()
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
