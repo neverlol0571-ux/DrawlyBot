@@ -21,4 +21,13 @@ jobs:
       - name: Compile all Python modules
         run: python -m compileall -q drawlybot tests
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: set -o pipefail; python -m unittest discover -s tests -v 2>&1 | tee python-test-output.log
+      - name: Upload Python test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-test-log
+          path: python-test-output.log
+          if-no-files-found: warn
+          retention-days: 7
