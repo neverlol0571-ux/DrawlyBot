@@ -13,6 +13,36 @@ _last_error = None
 _database_path = None
 
 
+def configure_database_path(database_path):
+    global _database_path
+    with _lock:
+        _database_path = str(database_path)
+    Database(_database_path)
+    return _database_path
+
+
+def app_backup_to(destination_path):
+    with _lock:
+        database_path = _database_path
+    if not database_path:
+        raise RuntimeError("Сначала настрой путь к локальной базе приложения")
+    size = Database(database_path).backup_to(str(destination_path))
+    return json.dumps({"path": str(destination_path), "bytes": size}, ensure_ascii=False)
+
+
+def app_restore_from(source_path):
+    with _lock:
+        thread = _thread
+        database_path = _database_path
+    if thread is not None and thread.is_alive():
+        raise RuntimeError("Перед восстановлением останови Telegram-бота")
+    if not database_path:
+        raise RuntimeError("Сначала настрой путь к локальной базе приложения")
+    size = Database(database_path).restore_from(str(source_path))
+    Database(database_path)  # Apply migrations from the installed app version.
+    return json.dumps({"restored": True, "bytes": size}, ensure_ascii=False)
+
+
 def start_bot(token, developer_id, client_id, client_username, public_channel, database_path):
     global _instance, _thread, _last_error, _database_path
     with _lock:
