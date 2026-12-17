@@ -82,8 +82,10 @@ class BotService : Service() {
                 // Telegram runtime is primary. Cloud sync is optional and must never block local startup.
                 startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
                 publishStatus("Подключаем Telegram…")
-                startPythonBot()
-                if (key.isNotBlank()) startCloudControl(key)
+                startPythonBot { started, _ ->
+                    // Connect cloud only after the local runtime and its database are ready.
+                    if (started && key.isNotBlank()) startCloudControl(key)
+                }
             }
             else -> {
                 startForeground(NOTIFICATION_ID, notification("Восстанавливаем DrawlyBot…"))
