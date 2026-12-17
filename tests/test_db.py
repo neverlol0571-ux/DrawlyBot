@@ -81,6 +81,44 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.finish_with_winners(self.gid, [participant_id, participant_id])
 
+    def test_winner_notifications_are_queued_atomically_with_winners(self):
+        self.db.remember_user(123, "winner", "Winner")
+        self.db.join(self.gid, 123, "winner", "Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        winners = self.db.finish_with_winners(
+            self.gid, [participant_id], winner_message="You won!"
+        )
+        self.assertEqual(len(winners), 1)
+        pending = self.db.pending_winner_notifications()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["telegram_id"], 123)
+        self.assertEqual(pending[0]["message"], "You won!")
+        self.assertTrue(self.db.mark_winner_notification_sent(pending[0]["id"]))
+        self.assertEqual(len(self.db.pending_winner_notifications()), 0)
+
+    def test_winner_notification_retry_is_persisted(self):
+        self.db.remember_user(123, "winner", "Winner")
+        self.db.join(self.gid, 123, "winner", "Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.db.finish_with_winners(
+            self.gid, [participant_id], winner_message="You won!"
+        )
+        item = self.db.pending_winner_notifications()[0]
+        self.assertTrue(self.db.retry_winner_notification(item["id"], "temporary error", 60))
+        with self.db.connect() as conn:
+            saved = conn.execute(
+                "SELECT attempts,last_error,next_attempt_at FROM winner_notification_outbox WHERE id=?",
+                (item["id"],),
+            ).fetchone()
+        self.assertEqual(saved["attempts"], 1)
+        self.assertEqual(saved["last_error"], "temporary error")
+        self.assertIsNotNone(saved["next_attempt_at"])
+        self.assertEqual(len(self.db.pending_winner_notifications()), 0)
+
     def test_public_announcement_is_saved_with_winner_result(self):
         self.db.join(self.gid, 123, "winner", "Winner")
         participant_id = self.db.participants(self.gid)[0]["id"]
