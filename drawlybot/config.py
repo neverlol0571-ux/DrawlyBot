@@ -12,7 +12,7 @@ class Config:
     client_username: str
     database_path: str
     draw_delay_seconds: int
-    public_results_chat_id: str
+    public_results_chat_id: str = ""
 
     @classmethod
     def from_env(cls):
