@@ -122,11 +122,6 @@ class BotService : Service() {
             .build()
 
     override fun onDestroy() {
-        stopPythonBot()
-        super.onDestroy()
-    }
-
-    override fun onDestroy() {
         handler.removeCallbacks(statusPoll)
         stopPythonBot()
         super.onDestroy()
