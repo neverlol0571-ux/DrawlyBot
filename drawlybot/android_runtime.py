@@ -140,6 +140,7 @@ def app_create_giveaway(title, winner_count, description=""):
     giveaway_id, token = instance.db.create_giveaway(title, description, winner_count)
     username = instance.bot.get_me().username
     link = f"https://t.me/{username}?start=g_{token}"
+    instance.queue_open_announcement(giveaway_id, title, description, winner_count, link)
     instance.db.log(instance.config.developer_id, "create_giveaway_android", str(giveaway_id))
     return json.dumps({"id": giveaway_id, "title": title, "link": link}, ensure_ascii=False)
 
@@ -176,6 +177,7 @@ def app_schedule_close(giveaway_id, moscow_datetime):
     if not instance.db.set_scheduled_close(int(giveaway_id), utc_value):
         raise ValueError("Открытый розыгрыш не найден")
     instance.db.log(instance.config.developer_id, "schedule_close_android", f"{giveaway_id}:{utc_value}")
+    instance.queue_schedule_announcement(giveaway_id, utc_value)
     return "Автозакрытие назначено по Москве: " + str(moscow_datetime)
 
 
