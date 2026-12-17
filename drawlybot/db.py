@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS public_announcement_outbox (
  next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  last_error TEXT, sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS winner_notification_outbox (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
+ participant_id INTEGER NOT NULL REFERENCES participants(id),
+ telegram_id INTEGER NOT NULL,
+ message TEXT NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_error TEXT, sent_at TEXT,
+ UNIQUE(giveaway_id, participant_id)
+);
 """
 
 class Database:
@@ -195,7 +206,7 @@ class Database:
             return con.execute("SELECT * FROM participants WHERE giveaway_id=? ORDER BY entry_number",
                                (giveaway_id,)).fetchall()
 
-    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None):
+    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None, winner_message=None):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
             current = con.execute("SELECT status,winner_count FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
@@ -216,8 +227,41 @@ class Database:
             if public_chat_id and public_message:
                 con.execute("""INSERT INTO public_announcement_outbox(giveaway_id,chat_id,message)
                     VALUES(?,?,?)""", (giveaway_id, str(public_chat_id), public_message))
+            if winner_message:
+                con.executemany("""INSERT INTO winner_notification_outbox
+                    (giveaway_id,participant_id,telegram_id,message) VALUES(?,?,?,?)""",
+                    [(giveaway_id, row["participant_id"], row["telegram_id"], winner_message)
+                     for row in con.execute("""SELECT p.id AS participant_id,p.telegram_id
+                         FROM winners w JOIN participants p ON p.id=w.participant_id
+                         WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,))])
             return con.execute("""SELECT p.*, w.place FROM winners w JOIN participants p ON p.id=w.participant_id
                 WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,)).fetchall()
+
+    def pending_winner_notifications(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM winner_notification_outbox
+                WHERE sent_at IS NULL AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY id""").fetchall()
+
+    def mark_winner_notification_sent(self, notification_id):
+        with self.connect() as con:
+            cur = con.execute("""UPDATE winner_notification_outbox SET sent_at=CURRENT_TIMESTAMP,
+                last_error=NULL WHERE id=? AND sent_at IS NULL""", (notification_id,))
+            return cur.rowcount == 1
+
+    def retry_winner_notification(self, notification_id, error, delay_seconds=None):
+        with self.connect() as con:
+            row = con.execute("""SELECT attempts FROM winner_notification_outbox
+                WHERE id=? AND sent_at IS NULL""", (notification_id,)).fetchone()
+            if not row:
+                return False
+            attempts = row["attempts"] + 1
+            backoff = min(3600, 2 ** min(attempts, 11))
+            delay = backoff if delay_seconds is None else max(1, min(3600, int(delay_seconds)))
+            cur = con.execute("""UPDATE winner_notification_outbox SET attempts=?,
+                last_error=?, next_attempt_at=datetime('now', '+' || ? || ' seconds')
+                WHERE id=? AND sent_at IS NULL""",
+                (attempts, str(error)[:1000], delay, notification_id))
+            return cur.rowcount == 1
 
     def pending_public_announcements(self):
         with self.connect() as con:
