@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.app.NotificationCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -58,38 +59,60 @@ class BotService : Service() {
     )
 
     private val handler = Handler(Looper.getMainLooper())
+    private val statusCheckInProgress = AtomicBoolean(false)
     @Volatile private var stopRequested = false
     @Volatile private var startupInProgress = false
     @Volatile private var stopInProgress = false
     private val statusPoll = object : Runnable {
         override fun run() {
-            if (!Python.isStarted()) return
-            try {
-                val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
-                val state = runtime.callAttr("runtime_status").toString()
-                val stats = runtime.callAttr("runtime_stats_json").toString()
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, notification("Статус: $state"))
-                sendBroadcast(
-                    Intent(ACTION_STATUS).setPackage(packageName)
-                        .putExtra("status", state).putExtra("stats", stats)
-                )
-                if (state.startsWith("error:") || state == "stopped") {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                    return
-                }
-            } catch (error: Exception) {
-                val message = "Ошибка статуса: " + (error.message ?: "неизвестно")
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, notification(message))
-                sendBroadcast(
-                    Intent(ACTION_STATUS).setPackage(packageName)
-                        .putExtra("status", message)
-                        .putExtra("stats", runtimeStatsSnapshot())
-                )
+            if (!statusCheckInProgress.compareAndSet(false, true)) {
+                handler.postDelayed(this, 5000)
+                return
             }
-            handler.postDelayed(this, 5000)
+            Thread({
+                var state = "Ошибка статуса"
+                var stats = "{}"
+                var failure: String? = null
+                try {
+                    if (!Python.isStarted()) {
+                        state = "Python runtime не запущен"
+                    } else {
+                        val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
+                        state = runtime.callAttr("runtime_status").toString()
+                        stats = runtime.callAttr("runtime_stats_json").toString()
+                    }
+                } catch (error: Exception) {
+                    failure = "Ошибка статуса: " + (error.message ?: "неизвестно")
+                }
+                handler.post {
+                    try {
+                        if (failure != null) {
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification(failure!!))
+                            sendBroadcast(
+                                Intent(ACTION_STATUS).setPackage(packageName)
+                                    .putExtra("status", failure)
+                                    .putExtra("stats", runtimeStatsSnapshot())
+                            )
+                        } else {
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification("Статус: $state"))
+                            sendBroadcast(
+                                Intent(ACTION_STATUS).setPackage(packageName)
+                                    .putExtra("status", state).putExtra("stats", stats)
+                            )
+                            if (state.startsWith("error:") || state == "stopped") {
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                stopSelf()
+                                return@post
+                            }
+                        }
+                    } finally {
+                        statusCheckInProgress.set(false)
+                    }
+                    handler.postDelayed(statusPoll, 5000)
+                }
+            }, "DrawlyBotStatusCheck").start()
         }
     }
 
