@@ -143,6 +143,41 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNotNone(row["draw_due_at"])
         self.assertEqual(row["draw_attempts"], 0)
 
+    def test_public_announcement_is_queued_atomically_with_winners(self):
+        self.db.join(self.gid, 123, "winner", "Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        winners = self.db.finish_with_winners(
+            self.gid, [participant_id], public_chat_id="@results",
+            public_message="Draw complete"
+        )
+        self.assertEqual(len(winners), 1)
+        pending = self.db.pending_public_announcements()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["chat_id"], "@results")
+        self.assertEqual(pending[0]["message"], "Draw complete")
+        self.assertTrue(self.db.mark_public_announcement_sent(pending[0]["id"]))
+        self.assertEqual(len(self.db.pending_public_announcements()), 0)
+
+    def test_public_announcement_retry_is_persisted(self):
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO public_announcement_outbox(giveaway_id,chat_id,message) VALUES(?,?,?)",
+                (self.gid, "@results", "Retry me")
+            )
+            announcement_id = cur.lastrowid
+        self.assertTrue(self.db.retry_public_announcement(announcement_id, "temporary error"))
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT attempts,last_error,next_attempt_at FROM public_announcement_outbox WHERE id=?",
+                (announcement_id,)
+            ).fetchone()
+        self.assertEqual(row["attempts"], 1)
+        self.assertEqual(row["last_error"], "temporary error")
+        self.assertIsNotNone(row["next_attempt_at"])
+        self.assertEqual(len(self.db.pending_public_announcements()), 0)
+
     def test_broadcast_targets_are_users_who_started_bot(self):
         self.db.remember_user(101, "first", "First")
         self.db.remember_user(202, "second", "Second")
