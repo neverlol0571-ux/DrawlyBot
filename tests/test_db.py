@@ -71,6 +71,48 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.finish_with_winners(self.gid, [participant_id, participant_id])
 
+    def test_public_announcement_is_saved_with_winner_result(self):
+        self.db.join(self.gid, 123, "winner", "Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.db.finish_with_winners(
+            self.gid, [participant_id],
+            public_chat_id="@drawly_results",
+            public_message="Winner is entry 1",
+        )
+        pending = self.db.pending_public_announcements()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["chat_id"], "@drawly_results")
+        self.assertEqual(pending[0]["message"], "Winner is entry 1")
+
+    def test_public_announcement_retry_and_sent_state_persist(self):
+        self.db.join(self.gid, 123, "winner", "Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.db.finish_with_winners(
+            self.gid, [participant_id],
+            public_chat_id="@drawly_results",
+            public_message="Result",
+        )
+        item = self.db.pending_public_announcements()[0]
+        self.assertTrue(self.db.retry_public_announcement(item["id"], "temporary error"))
+        with self.db.connect() as conn:
+            saved = conn.execute(
+                "SELECT attempts,last_error FROM public_announcement_outbox WHERE id=?",
+                (item["id"],),
+            ).fetchone()
+            conn.execute(
+                "UPDATE public_announcement_outbox SET next_attempt_at=datetime('now','-1 second') WHERE id=?",
+                (item["id"],),
+            )
+        self.assertEqual(saved["attempts"], 1)
+        self.assertEqual(saved["last_error"], "temporary error")
+        self.assertEqual(len(self.db.pending_public_announcements()), 1)
+        self.assertTrue(self.db.mark_public_announcement_sent(item["id"]))
+        self.assertEqual(len(self.db.pending_public_announcements()), 0)
+
     def test_empty_draw_finishes_only_once(self):
         self.db.close_giveaway(self.gid)
         self.db.claim_draw(self.gid, 0)
