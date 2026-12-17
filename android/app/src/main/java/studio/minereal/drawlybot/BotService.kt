@@ -64,7 +64,7 @@ class BotService : Service() {
     @Volatile private var stopRequested = false
     @Volatile private var startupInProgress = false
     @Volatile private var stopInProgress = false
-    private val statusPoll = object : Runnable {
+    private val statusPoll: Runnable = object : Runnable {
         override fun run() {
             if (!statusCheckInProgress.compareAndSet(false, true)) {
                 handler.postDelayed(this, 5000)
