@@ -102,13 +102,21 @@ class DrawlyBot:
 
         @self.bot.message_handler(commands=["close"])
         def close_command(message):
-            if self._admin_only(message):
-                self._close_latest(message)
+            if not self._admin_only(message):
+                return
+            giveaway_id = self._parse_giveaway_id(message)
+            if giveaway_id is False:
+                return
+            self._close_latest(message, giveaway_id)
 
         @self.bot.message_handler(commands=["draw"])
         def draw_command(message):
-            if self._admin_only(message):
-                self._draw_latest(message)
+            if not self._admin_only(message):
+                return
+            giveaway_id = self._parse_giveaway_id(message)
+            if giveaway_id is False:
+                return
+            self._draw_latest(message, giveaway_id)
 
         @self.bot.message_handler(commands=["export"])
         def export_command(message):
@@ -170,6 +178,19 @@ class DrawlyBot:
             if self._admin_only(message):
                 self._export_latest(message.chat.id)
 
+    def _parse_giveaway_id(self, message):
+        parts = (message.text or "").split(maxsplit=1)
+        if len(parts) == 1:
+            return None
+        try:
+            giveaway_id = int(parts[1])
+            if giveaway_id <= 0:
+                raise ValueError
+            return giveaway_id
+        except ValueError:
+            self.bot.reply_to(message, "Укажи положительный ID розыгрыша, например: /draw 12")
+            return False
+
     def _send_giveaway_list(self, chat_id):
         rows = self.db.list_giveaways(10)
         if not rows:
@@ -213,10 +234,11 @@ class DrawlyBot:
             f"✅ Розыгрыш создан!\nНазвание: <b>{html.escape(title[:120])}</b>\n"
             f"Ссылка: {link}\nID: <code>{giveaway_id}</code>")
 
-    def _close_latest(self, message):
-        giveaway = self.db.latest(["open"])
-        if not giveaway:
-            self.bot.send_message(message.chat.id, "Нет открытых розыгрышей.")
+    def _close_latest(self, message, giveaway_id=None):
+        giveaway = self.db.latest(["open"]) if giveaway_id is None else self.db.get_giveaway_by_id(giveaway_id)
+        if not giveaway or giveaway["status"] != "open":
+            self.bot.send_message(message.chat.id, "Нет открытого розыгрыша с таким ID." if giveaway_id is not None
+                                  else "Нет открытых розыгрышей.")
             return
         if not self.db.close_giveaway(giveaway["id"]):
             self.bot.send_message(message.chat.id, "Не удалось закрыть розыгрыш: статус уже изменился.")
@@ -227,10 +249,11 @@ class DrawlyBot:
             f"🔒 Набор закрыт: <b>{html.escape(giveaway['title'])}</b>\n"
             f"Участников: {count}. Теперь можно нажать «Подвести итоги».")
 
-    def _draw_latest(self, message):
-        giveaway = self.db.latest(["closed"])
-        if not giveaway:
-            self.bot.send_message(message.chat.id, "Нет закрытого розыгрыша для подведения итогов. Сначала закрой набор.")
+    def _draw_latest(self, message, giveaway_id=None):
+        giveaway = self.db.latest(["closed"]) if giveaway_id is None else self.db.get_giveaway_by_id(giveaway_id)
+        if not giveaway or giveaway["status"] != "closed":
+            self.bot.send_message(message.chat.id, "Нет закрытого розыгрыша с таким ID." if giveaway_id is not None
+                                  else "Нет закрытого розыгрыша для подведения итогов. Сначала закрой набор.")
             return
         if not self.db.claim_draw(giveaway["id"], self.config.draw_delay_seconds):
             self.bot.send_message(message.chat.id, "Этот розыгрыш уже обрабатывается.")
