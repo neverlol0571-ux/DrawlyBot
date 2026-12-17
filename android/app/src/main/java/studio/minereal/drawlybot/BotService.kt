@@ -38,7 +38,7 @@ class BotService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_START -> {
+            else -> {
                 startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
                 startPythonBot()
             }
