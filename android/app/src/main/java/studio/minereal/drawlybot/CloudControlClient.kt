@@ -16,8 +16,8 @@ class CloudControlClient(private val accessKey: String) {
     fun call(action: String, payload: JSONObject = JSONObject()): JSONObject {
         val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 8_000
-            readTimeout = 8_000
+            connectTimeout = 30_000
+            readTimeout = 30_000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $accessKey")
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
