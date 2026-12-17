@@ -1,4 +1,5 @@
 import org.gradle.api.tasks.Sync
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
@@ -19,6 +20,10 @@ android {
             // Основная архитектура современных Android-телефонов и x86_64 для эмуляторов.
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
 }
@@ -41,6 +46,10 @@ chaquopy {
 val syncPythonSources = tasks.register<Sync>("syncPythonSources") {
     from("../../drawlybot")
     into(layout.buildDirectory.dir("generated/chaquopy/python/drawlybot"))
+}
+
+tasks.withType<KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
 }
 
 tasks.configureEach {
