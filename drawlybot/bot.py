@@ -196,7 +196,7 @@ class DrawlyBot:
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
             rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in selected])
-            announcement = "🏆 <b>Итоги розыгрыша!</b>\n" + "\n".join(
+            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\n" + "\n".join(
                 f"Место {r['place']}: участник <b>№{r['entry_number']}</b>" for r in rows)
             public_chat = self.config.public_results_chat_id
             public_sent = False
@@ -259,6 +259,9 @@ class DrawlyBot:
         body = (message.text or "").strip()
         if not body or body.startswith("/"):
             self.bot.reply_to(message, "Рассылка отменена: нужен обычный текст.")
+            return
+        if len(body) > 4000:
+            self.bot.reply_to(message, "Текст слишком длинный. Максимум — 4000 символов.")
             return
         targets = self.db.broadcast_targets()
         sent, failed = 0, 0
