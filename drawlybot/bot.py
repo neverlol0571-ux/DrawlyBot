@@ -163,6 +163,7 @@ class DrawlyBot:
                 self.bot.reply_to(message, "Не удалось назначить закрытие: розыгрыш не найден или уже закрыт.")
                 return
             self.db.log(message.from_user.id, "schedule_close", f"{giveaway_id}:{utc_value}")
+            self.queue_schedule_announcement(giveaway_id, utc_value)
             self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[2] + "</b>.")
 
         @self.bot.message_handler(commands=["unschedule"])
@@ -365,12 +366,65 @@ class DrawlyBot:
             return
         self._finish_create_giveaway(message, title, winner_count, description)
 
+    def configured_channels(self):
+        return tuple(dict.fromkeys(
+            list(getattr(self.config, "public_channel_ids", ()) or ())
+            + ([self.config.public_results_chat_id] if self.config.public_results_chat_id else [])
+        ))
+
+    def queue_open_announcement(self, giveaway_id, title, description, winner_count, link):
+        channels = self.configured_channels()
+        if not channels:
+            return 0
+        message = (
+            "🎉 <b>ОТКРЫТ НОВЫЙ РОЗЫГРЫШ!</b>\\n"
+            f"🎁 <b>{html.escape(title)}</b>\\n\\n"
+            f"🏆 Победителей: <b>{int(winner_count)}</b>\\n"
+            f"📝 Описание: {html.escape(description) if description else '—'}\\n"
+            "🕒 Закрытие по Москве: <i>время будет объявлено отдельно</i>\\n\\n"
+            f"👇 <a href=\"{html.escape(link, quote=True)}\">УЧАСТВОВАТЬ</a>"
+        )
+        queued = 0
+        for channel in channels:
+            queued += int(self.db.enqueue_channel_message(
+                giveaway_id, channel, "opened", message
+            ))
+        return queued
+
+    def queue_schedule_announcement(self, giveaway_id, utc_value):
+        giveaway = self.db.get_giveaway_by_id(int(giveaway_id))
+        if not giveaway:
+            return 0
+        try:
+            local_dt = datetime.strptime(utc_value, "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=timezone.utc
+            ).astimezone(timezone(timedelta(hours=3)))
+            local_text = local_dt.strftime("%d.%m.%Y в %H:%M")
+        except (ValueError, TypeError):
+            local_text = str(utc_value)
+        message = (
+            "🕒 <b>ВРЕМЯ ЗАКРЫТИЯ РОЗЫГРЫША НАЗНАЧЕНО</b>\\n"
+            f"🎁 <b>{html.escape(giveaway['title'])}</b>\\n"
+            f"🏆 Победителей: <b>{giveaway['winner_count']}</b>\\n"
+            f"📝 Описание: {html.escape(giveaway['description']) if giveaway['description'] else '—'}\\n"
+            f"⏰ Закрытие набора по Москве: <b>{local_text}</b>\\n"
+            "📣 Напоминания будут опубликованы автоматически."
+        )
+        event_key = "schedule_" + str(utc_value).replace(":", "").replace(" ", "_")
+        queued = 0
+        for channel in self.configured_channels():
+            queued += int(self.db.enqueue_channel_message(
+                giveaway_id, channel, event_key, message
+            ))
+        return queued
+
     def _finish_create_giveaway(self, message, title, winner_count, description):
         giveaway_id, token = self.db.create_giveaway(
             title, description=description, winner_count=winner_count
         )
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
+        self.queue_open_announcement(giveaway_id, title, description, winner_count, link)
         details = f"Победителей: <b>{winner_count}</b>"
         if description:
             details += f"\nОписание: {html.escape(description)}"
