@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -69,6 +70,36 @@ class DatabaseTests(unittest.TestCase):
         self.db.claim_draw(self.gid, 0)
         with self.assertRaises(ValueError):
             self.db.finish_with_winners(self.gid, [participant_id, participant_id])
+
+    def test_empty_draw_finishes_only_once(self):
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.assertTrue(self.db.finish_empty(self.gid))
+        self.assertFalse(self.db.finish_empty(self.gid))
+        self.assertIsNone(self.db.latest(["drawing"]))
+
+    def test_legacy_database_is_migrated(self):
+        legacy_path = str(Path(self.tmp.name) / "legacy.sqlite3")
+        con = sqlite3.connect(legacy_path)
+        con.execute("""CREATE TABLE giveaways (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL, winner_count INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT,
+            finished_at TEXT, draw_started_at TEXT, draw_due_at TEXT
+        )""")
+        con.execute("""INSERT INTO giveaways(token,title,status,draw_started_at)
+            VALUES('legacy-token','Legacy','drawing',CURRENT_TIMESTAMP)""")
+        con.commit()
+        con.close()
+
+        migrated = Database(legacy_path)
+        with migrated.connect() as conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(giveaways)")}
+            row = conn.execute("SELECT * FROM giveaways WHERE token='legacy-token'").fetchone()
+        self.assertTrue({"draw_attempts", "draw_next_attempt_at", "draw_last_error"} <= columns)
+        self.assertIsNotNone(row["draw_due_at"])
+        self.assertEqual(row["draw_attempts"], 0)
 
     def test_broadcast_targets_are_users_who_started_bot(self):
         self.db.remember_user(101, "first", "First")
