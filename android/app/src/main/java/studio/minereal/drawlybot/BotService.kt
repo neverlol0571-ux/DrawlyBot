@@ -140,7 +140,7 @@ class BotService : Service() {
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra("status", "Остановка…").putExtra("stats", "{}"))
         synchronized(this) {
             if (stopInProgress) {
-                if (onStopped != null) handler.post(onStopped)
+                if (onStopped != null) handler.post { onStopped.invoke() }
                 return
             }
             stopInProgress = true
