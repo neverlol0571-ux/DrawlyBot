@@ -160,6 +160,10 @@ class MainActivity : ComponentActivity() {
                                         startService(Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_STOP))
                                         status = "Остановка…"
                                     }, modifier = Modifier.weight(1f)) { Text("Остановить") }
+                                    OutlinedButton(onClick = {
+                                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_RESTART))
+                                        status = "Перезапуск…"
+                                    }, modifier = Modifier.weight(1f)) { Text("Перезапуск") }
                                 }
                             }
                         }
