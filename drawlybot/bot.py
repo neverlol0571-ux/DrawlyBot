@@ -81,7 +81,7 @@ class DrawlyBot:
                 else:
                     intro = f"🎉 Регистрация в розыгрыше <b>{html.escape(giveaway['title'])}</b> успешна!\n"
                     if giveaway["description"]:
-                        intro += f"\\n{html.escape(giveaway['description'])}\\n"
+                        intro += f"\n{html.escape(giveaway['description'])}\n"
                     intro += f"\nТвой номер: <b>№{number}</b>."
                     self.bot.reply_to(message, intro)
                 return
