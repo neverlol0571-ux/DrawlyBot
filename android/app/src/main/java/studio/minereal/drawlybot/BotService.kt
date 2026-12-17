@@ -108,7 +108,7 @@ class BotService : Service() {
                 databaseFile.parentFile?.mkdirs()
                 val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
                 runtime.callAttr(
-                    "start_bot", token, developerId.toInt(), clientId.toInt(),
+                    "start_bot", token, developerId.toLong(), clientId.toLong(),
                     username, channel, databaseFile.absolutePath
                 )
                 if (stopRequested) {
