@@ -139,7 +139,10 @@ class Database:
                 LIMIT ?
             """, (max(1, min(int(limit), 50)),)).fetchall()
 
-    def join(self, giveaway_id, telegram_id, username, display_name):
+    def join(self, giveaway_id, telegram_id, username, display_name, excluded_telegram_ids=()):
+        # Enforce role exclusions in the database transaction, not only in the UI.
+        if int(telegram_id) in {int(value) for value in excluded_telegram_ids}:
+            return None, "admin_forbidden"
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
             g = con.execute("SELECT status FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
