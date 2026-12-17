@@ -305,6 +305,19 @@ class BotService : Service() {
                 val client = CloudControlClient(key)
                 val id = deviceId()
                 var consecutiveFailures = 0
+                var lastSnapshotSync = 0L
+                var wasLeader = false
+                val runtime = try {
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                    val databaseFile = getDatabasePath("drawlybot.sqlite3")
+                    databaseFile.parentFile?.mkdirs()
+                    Python.getInstance().getModule("drawlybot.android_runtime").also {
+                        it.callAttr("configure_database_path", databaseFile.absolutePath)
+                    }
+                } catch (error: Exception) {
+                    publishStatus("Не удалось подготовить облачную базу: ${error.message}")
+                    null
+                }
                 while (!cloudStop.get()) {
                     try {
                         val state = if (Python.isStarted()) {
@@ -317,8 +330,31 @@ class BotService : Service() {
                             .put("platform", "android")
                             .put("app_version", "0.3.0")
                             .put("bot_state", if (state == "running") "running" else if (state.startsWith("error")) "error" else "stopped"))
-                        val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 20))
+                        val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 60))
                         cloudLeader = claim.optBoolean("claimed", false)
+                        if (!cloudLeader && state == "running") {
+                            // A device without the lease must never keep polling Telegram.
+                            awaitStopPythonBot()
+                        }
+                        val now = System.currentTimeMillis()
+                        if (runtime != null && cloudLeader && !wasLeader) {
+                            // Restore the last cloud snapshot before accepting commands on a new leader.
+                            val cloudSnapshot = client.call("get_snapshot", JSONObject().put("device_id", id))
+                            runtime.callAttr("app_import_cloud_snapshot_json", cloudSnapshot.toString())
+                            lastSnapshotSync = now
+                        }
+                        if (runtime != null && cloudLeader && now - lastSnapshotSync >= 30_000L) {
+                            val localSnapshot = JSONObject(
+                                runtime.callAttr("app_export_cloud_snapshot_json").toString()
+                            ).put("device_id", id)
+                            client.call("sync_snapshot", localSnapshot)
+                            lastSnapshotSync = now
+                        } else if (runtime != null && !cloudLeader && now - lastSnapshotSync >= 30_000L) {
+                            val cloudSnapshot = client.call("get_snapshot", JSONObject().put("device_id", id))
+                            runtime.callAttr("app_import_cloud_snapshot_json", cloudSnapshot.toString())
+                            lastSnapshotSync = now
+                        }
+                        wasLeader = cloudLeader
                         if (cloudLeader) {
                             val response = client.call("poll", JSONObject().put("device_id", id))
                             val command = response.optJSONObject("command")
