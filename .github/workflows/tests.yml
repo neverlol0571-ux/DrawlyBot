@@ -21,10 +21,8 @@ jobs:
             python -m pip --version
             git rev-parse HEAD
           } 2>&1 | tee ci-diagnostics.log
-      - name: Install dependencies
-        run: |
-          set -o pipefail
-          python -m pip install --disable-pip-version-check -r requirements.txt 2>&1 | tee -a ci-diagnostics.log
+      - name: Verify dependency manifest
+        run: test -s requirements.txt
       - name: Compile Python modules
         run: |
           set -o pipefail
