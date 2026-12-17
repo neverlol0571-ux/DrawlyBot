@@ -112,8 +112,20 @@ class DrawlyBot:
 
         @self.bot.message_handler(commands=["export"])
         def export_command(message):
-            if self._admin_only(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) == 1:
                 self._export_latest(message.chat.id)
+                return
+            try:
+                giveaway_id = int(parts[1])
+                if giveaway_id <= 0:
+                    raise ValueError
+            except ValueError:
+                self.bot.reply_to(message, "Укажи положительный ID розыгрыша: /export 12")
+                return
+            self._export_latest(message.chat.id, giveaway_id)
 
         @self.bot.message_handler(commands=["broadcast"])
         def broadcast_command(message):
@@ -286,10 +298,14 @@ class DrawlyBot:
                 except Exception:
                     pass
 
-    def _export_latest(self, chat_id):
-        giveaway = self.db.latest(["open", "closed", "drawing", "finished"])
+    def _export_latest(self, chat_id, giveaway_id=None):
+        if giveaway_id is None:
+            giveaway = self.db.latest(["open", "closed", "drawing", "finished"])
+        else:
+            giveaway = self.db.get_giveaway_by_id(giveaway_id)
         if not giveaway:
-            self.bot.send_message(chat_id, "Пока нет розыгрышей для экспорта.")
+            self.bot.send_message(chat_id, "Розыгрыш с таким ID не найден." if giveaway_id is not None
+                                  else "Пока нет розыгрышей для экспорта.")
             return
         rows = self.db.participants(giveaway["id"])
         stream = io.StringIO()
