@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from drawlybot.bot import DrawlyBot
 from drawlybot.config import Config
@@ -39,6 +40,19 @@ class ChannelAnnouncementTests(unittest.TestCase):
         self.assertIn("Победителей: <b>3</b>", messages[0]["message"])
         self.assertIn("Описание акции", messages[0]["message"])
         self.assertIn("https://t.me/DrawlyBot?start=g_test", messages[0]["message"])
+
+    def test_admin_menu_can_schedule_close_in_moscow_time(self):
+        replies = []
+        self.bot.bot.reply_to = lambda *args, **kwargs: replies.append(args[1] if len(args) > 1 else "")
+        message = SimpleNamespace(
+            text="1 2026-12-20 19:30",
+            from_user=SimpleNamespace(id=111),
+            chat=SimpleNamespace(id=111),
+        )
+        self.bot._schedule_from_panel(message)
+        giveaway = self.bot.db.get_giveaway_by_id(self.giveaway_id)
+        self.assertEqual(giveaway["scheduled_close_at"], "2026-12-20 16:30:00")
+        self.assertTrue(self.bot.db.pending_channel_messages())
 
     def test_moscow_schedule_announcement_contains_deadline_and_details(self):
         self.assertTrue(self.bot.db.set_scheduled_close(
