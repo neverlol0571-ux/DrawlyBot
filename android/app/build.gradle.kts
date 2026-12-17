@@ -1,3 +1,9 @@
+val releaseSigningReady =
+    !System.getenv("DRAWLYBOT_KEYSTORE_PATH").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_STORE_PASSWORD").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_KEY_ALIAS").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
+
 import org.gradle.api.tasks.Sync
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -19,6 +25,24 @@ android {
         ndk {
             // Основная архитектура современных Android-телефонов и x86_64 для эмуляторов.
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+    signingConfigs {
+        create("persistentRelease") {
+            if (releaseSigningReady) {
+                storeFile = file(System.getenv("DRAWLYBOT_KEYSTORE_PATH")!!)
+                storePassword = System.getenv("DRAWLYBOT_STORE_PASSWORD")
+                keyAlias = System.getenv("DRAWLYBOT_KEY_ALIAS")
+                keyPassword = System.getenv("DRAWLYBOT_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            if (releaseSigningReady) {
+                signingConfig = signingConfigs.getByName("persistentRelease")
+            }
         }
     }
     compileOptions {
