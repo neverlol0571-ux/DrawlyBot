@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -53,6 +55,28 @@ class BotService : Service() {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
+    private val handler = Handler(Looper.getMainLooper())
+    private val statusPoll = object : Runnable {
+        override fun run() {
+            if (!Python.isStarted()) return
+            try {
+                val state = Python.getInstance().getModule("drawlybot.android_runtime")
+                    .callAttr("runtime_status").toString()
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, notification("Статус: $state"))
+                if (state.startsWith("error:") || state == "stopped") {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return
+                }
+            } catch (error: Exception) {
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, notification("Ошибка статуса: " + (error.message ?: "неизвестно")))
+            }
+            handler.postDelayed(this, 5000)
+        }
+    }
+
     private fun startPythonBot() {
         try {
             val prefs = securePrefs()
@@ -65,12 +89,14 @@ class BotService : Service() {
                 "Сначала заполни настройки бота"
             }
             if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+            val databaseFile = getDatabasePath("drawlybot.sqlite3")
+            databaseFile.parentFile?.mkdirs()
             Python.getInstance().getModule("drawlybot.android_runtime").callAttr(
                 "start_bot", token, developerId.toInt(), clientId.toInt(),
-                username, channel, getDatabasePath("drawlybot.sqlite3").absolutePath
+                username, channel, databaseFile.absolutePath
             )
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, notification("Бот запущен"))
+            handler.removeCallbacks(statusPoll)
+            handler.post(statusPoll)
         } catch (error: Exception) {
             getSystemService(NotificationManager::class.java)
                 .notify(NOTIFICATION_ID, notification("Ошибка запуска: " + (error.message ?: "неизвестно")))
@@ -79,6 +105,7 @@ class BotService : Service() {
     }
 
     private fun stopPythonBot() {
+        handler.removeCallbacks(statusPoll)
         try {
             if (Python.isStarted()) {
                 Python.getInstance().getModule("drawlybot.android_runtime").callAttr("stop_bot")
@@ -95,6 +122,12 @@ class BotService : Service() {
             .build()
 
     override fun onDestroy() {
+        stopPythonBot()
+        super.onDestroy()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(statusPoll)
         stopPythonBot()
         super.onDestroy()
     }
