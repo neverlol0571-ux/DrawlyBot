@@ -45,14 +45,15 @@ class DrawlyBot:
         payload = getattr(exc, "result_json", None) or {}
         parameters = payload.get("parameters", {}) if isinstance(payload, dict) else {}
         try:
-            return max(0, min(60, int(parameters.get("retry_after", 0))))
+            return max(0, min(3600, int(parameters.get("retry_after", 0))))
         except (TypeError, ValueError):
             return 0
 
     def _panel_keyboard(self):
         kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-        kb.row("➕ Создать розыгрыш", "📋 Статистика")
-        kb.row("🔒 Закрыть набор", "🏆 Подвести итоги")
+        kb.row("➕ Создать розыгрыш", "📚 Мои розыгрыши")
+        kb.row("📋 Статистика", "🔒 Закрыть набор")
+        kb.row("🏆 Подвести итоги")
         kb.row("📢 Рассылка", "📄 Экспорт участников")
         return kb
 
@@ -89,6 +90,11 @@ class DrawlyBot:
                 prompt = self.bot.reply_to(message, "Отправь название нового розыгрыша.")
                 self.bot.register_next_step_handler(prompt, self._create_from_title)
 
+        @self.bot.message_handler(commands=["list"])
+        def list_giveaways(message):
+            if self._admin_only(message):
+                self._send_giveaway_list(message.chat.id)
+
         @self.bot.message_handler(commands=["stats"])
         def stats(message):
             if self._admin_only(message):
@@ -121,6 +127,11 @@ class DrawlyBot:
                 prompt = self.bot.reply_to(message, "Напиши название розыгрыша.")
                 self.bot.register_next_step_handler(prompt, self._create_from_title)
 
+        @self.bot.message_handler(func=lambda m: m.text == "📚 Мои розыгрыши")
+        def list_button(message):
+            if self._admin_only(message):
+                self._send_giveaway_list(message.chat.id)
+
         @self.bot.message_handler(func=lambda m: m.text == "📋 Статистика")
         def stats_button(message):
             if self._admin_only(message):
@@ -146,6 +157,26 @@ class DrawlyBot:
         def export_button(message):
             if self._admin_only(message):
                 self._export_latest(message.chat.id)
+
+    def _send_giveaway_list(self, chat_id):
+        rows = self.db.list_giveaways(10)
+        if not rows:
+            self.bot.send_message(chat_id, "Пока нет созданных розыгрышей.")
+            return
+        labels = {
+            "open": "🟢 набор открыт",
+            "closed": "🔒 набор закрыт",
+            "drawing": "⏳ подведение итогов",
+            "finished": "🏁 завершён",
+        }
+        lines = ["📚 <b>Последние розыгрыши</b>"]
+        for row in rows:
+            lines.append(
+                f"\n<b>#{row['id']} · {html.escape(row['title'])}</b>\n"
+                f"{labels.get(row['status'], row['status'])} · "
+                f"участников: {row['participant_count']} · победителей: {row['winner_count']}"
+            )
+        self.bot.send_message(chat_id, "\n".join(lines))
 
     def _send_stats(self, chat_id):
         s = self.db.stats()
