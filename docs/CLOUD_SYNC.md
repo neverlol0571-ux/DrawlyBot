@@ -21,9 +21,11 @@ Supported actions:
 
 - The Edge Function is deployed with JWT verification disabled only because it performs its own bearer-key validation.
 - The RPC is SECURITY DEFINER with a fixed empty search_path and EXECUTE revoked from PUBLIC, anon and authenticated; only service_role can invoke it.
-- Do not ship the service-role key in the APK or Python package.
+- Do not ship the service-role key in the APK or Python package. The Android app only sends the shared DrawlyBot control key to the Edge Function.
 - The device-auth hash still needs secure provisioning before the endpoint can authorize any device. Until that is done, requests fail closed.
-- The Android foreground service still needs its cloud heartbeat/command poll loop, durable device ID and encrypted control-key setting. The two-phone control feature is not complete until that client implementation is shipped and tested.
+- The Android foreground service now includes a cloud heartbeat/lease/command polling loop, a persistent per-installation device ID, and an encrypted control-key field. Both phones must keep DrawlyBot's foreground cloud-control service active; the second phone can stay in standby while the elected leader runs Telegram polling.
+- The `drawlybot.device_auth` singleton must contain the SHA-256 hash of the shared control key before pairing works. The current project inspection showed this table has no provisioned key yet, so the app will reject cloud calls until the key is provisioned securely.
+- Cloud backup/restore and replication of the SQLite giveaway/participant database are still pending. Current cloud controls synchronize desired bot state and commands only; they do not yet synchronize giveaway records between devices.
 - One device must hold the lease at a time. Never run two Telegram polling loops for the same bot token concurrently.
 - A stopped bot still needs the lightweight control service alive if it must receive remote start commands. The app must distinguish “bot stopped” from “cloud control agent stopped”.
 
