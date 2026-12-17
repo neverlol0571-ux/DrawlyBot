@@ -213,7 +213,7 @@ class DrawlyBot:
                         pass
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
-            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\\n" + "\\n".join(
+            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\n" + "\n".join(
                 f"Место {place}: участник <b>№{participant['entry_number']}</b>"
                 for place, participant in enumerate(selected, 1))
             public_chat = self.config.public_results_chat_id
@@ -224,7 +224,7 @@ class DrawlyBot:
             )
             admin_notice = announcement
             if not public_chat:
-                admin_notice += "\\n\\n⚠️ Публичный канал не настроен. Укажи PUBLIC_RESULTS_CHAT_ID."
+                admin_notice += "\n\n⚠️ Публичный канал не настроен. Укажи PUBLIC_RESULTS_CHAT_ID."
             for admin_id in self.config.admin_ids:
                 try:
                     self.bot.send_message(admin_id, admin_notice)
