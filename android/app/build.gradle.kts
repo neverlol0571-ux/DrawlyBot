@@ -44,7 +44,8 @@ val syncPythonSources = tasks.register<Sync>("syncPythonSources") {
 }
 
 tasks.configureEach {
-    if (name.endsWith("PythonSources")) {
+    // Не добавляем задачу синхронизации в зависимость от самой себя.
+    if (this != syncPythonSources.get() && name.endsWith("PythonSources")) {
         dependsOn(syncPythonSources)
     }
 }
