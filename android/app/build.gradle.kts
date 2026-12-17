@@ -18,10 +18,14 @@ android {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
-    sourceSets.getByName("main").python.srcDir("../../")
     buildFeatures { compose = true }
 }
 chaquopy {
+    sourceSets {
+        getByName("main") {
+            srcDir("../../")
+        }
+    }
     defaultConfig {
         version = "3.11"
         pip {
