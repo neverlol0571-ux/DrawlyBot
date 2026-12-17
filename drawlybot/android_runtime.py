@@ -27,11 +27,17 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
         _last_error = None
 
         def run():
-            global _last_error
+            global _last_error, _instance, _thread
             try:
                 instance.run()
             except Exception as exc:
                 _last_error = f"{type(exc).__name__}: {exc}"
+            finally:
+                with _lock:
+                    if _thread is threading.current_thread():
+                        _thread = None
+                    if _instance is instance:
+                        _instance = None
 
         _thread = threading.Thread(target=run, name="DrawlyBotPolling", daemon=True)
         _thread.start()
@@ -42,11 +48,16 @@ def stop_bot():
     global _instance, _thread
     with _lock:
         instance = _instance
-        _instance = None
-        _thread = None
+        thread = _thread
     if instance is not None:
         instance.shutdown()
-    return "stopping"
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=5)
+    with _lock:
+        if thread is not None and not thread.is_alive() and _thread is thread:
+            _thread = None
+            _instance = None
+    return "stopped" if thread is None or not thread.is_alive() else "stopping"
 
 
 def runtime_status():
