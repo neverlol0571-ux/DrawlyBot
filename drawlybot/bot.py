@@ -681,17 +681,19 @@ class DrawlyBot:
                             pass
                     self.db.claim_draw(giveaway["id"], self.config.draw_delay_seconds)
                 continue
-            for mark in reminder_marks:
-                if remaining <= mark * 60 and self.db.mark_close_reminder_sent(giveaway["id"], mark):
-                    text = (
-                        f"⏰ <b>Скоро закрытие набора!</b>\n"
-                        f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
-                        f"До закрытия осталось примерно <b>{mark} мин.</b>"
+            # Send only the nearest crossed threshold. Short schedules must not
+            # dump every earlier reminder into the channel at once.
+            due_mark = min((mark for mark in reminder_marks if remaining <= mark * 60), default=None)
+            if due_mark is not None and self.db.mark_close_reminder_sent(giveaway["id"], due_mark):
+                text = (
+                    f"⏰ <b>Скоро закрытие набора!</b>\\n"
+                    f"🎁 <b>{html.escape(giveaway['title'])}</b>\\n"
+                    f"До закрытия осталось примерно <b>{due_mark} мин.</b>"
+                )
+                for channel in channels:
+                    self.db.enqueue_channel_message(
+                        giveaway["id"], channel, f"reminder_{due_mark}", text
                     )
-                    for channel in channels:
-                        self.db.enqueue_channel_message(
-                            giveaway["id"], channel, f"reminder_{mark}", text
-                        )
 
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
