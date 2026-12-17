@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -37,7 +38,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         val prefs = securePrefs()
         setContent {
             MaterialTheme {
@@ -86,15 +91,19 @@ class MainActivity : ComponentActivity() {
                         Text("Статус: $status", style = MaterialTheme.typography.titleMedium)
                         Text(stats, style = MaterialTheme.typography.bodyMedium)
                         Button(modifier = Modifier.fillMaxWidth(), onClick = {
-                            if (token.isBlank() || developer.isBlank() || client.isBlank() ||
-                                developer == client || (developer.toLongOrNull() ?: 0L) <= 0L ||
-                                (client.toLongOrNull() ?: 0L) <= 0L
+                            val developerNumeric = developer.toLongOrNull()
+                            val clientNumeric = client.toLongOrNull()
+                            if (token.isBlank() || developerNumeric == null || clientNumeric == null ||
+                                developerNumeric <= 0L || clientNumeric <= 0L ||
+                                developerNumeric == clientNumeric
                             ) {
                                 status = "Проверь токен и два разных Telegram ID"
                             } else {
-                                prefs.edit().putString("bot_token", token).putString("developer_id", developer)
-                                    .putString("client_id", client).putString("client_username", username)
-                                    .putString("public_channel", channel).apply()
+                                prefs.edit().putString("bot_token", token.trim())
+                                    .putString("developer_id", developerNumeric.toString())
+                                    .putString("client_id", clientNumeric.toString())
+                                    .putString("client_username", username.trim().removePrefix("@"))
+                                    .putString("public_channel", channel.trim()).apply()
                                 ContextCompat.startForegroundService(
                                     this@MainActivity,
                                     Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START)
