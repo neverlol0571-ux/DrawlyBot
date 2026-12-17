@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS giveaways (
  status TEXT NOT NULL CHECK(status IN ('open','closed','drawing','finished')),
  winner_count INTEGER NOT NULL DEFAULT 1 CHECK(winner_count > 0),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT,
- finished_at TEXT, draw_started_at TEXT, draw_due_at TEXT,
+ finished_at TEXT, close_at_utc TEXT, draw_started_at TEXT, draw_due_at TEXT,
  draw_attempts INTEGER NOT NULL DEFAULT 0, draw_next_attempt_at TEXT, draw_last_error TEXT
 );
 CREATE TABLE IF NOT EXISTS participants (
@@ -42,6 +42,16 @@ CREATE TABLE IF NOT EXISTS public_announcement_outbox (
  next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  last_error TEXT, sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS giveaway_notice_events (
+ giveaway_id INTEGER NOT NULL REFERENCES giveaways(id), event_key TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(giveaway_id,event_key)
+);
+CREATE TABLE IF NOT EXISTS channel_message_outbox (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
+ event_key TEXT NOT NULL, chat_id TEXT NOT NULL, message TEXT NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_error TEXT, sent_at TEXT, UNIQUE(giveaway_id,event_key,chat_id)
+);
 CREATE TABLE IF NOT EXISTS winner_notification_outbox (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
@@ -61,7 +71,7 @@ class Database:
         with self.connect() as con:
             con.executescript(SCHEMA)
             cols = {r["name"] for r in con.execute("PRAGMA table_info(giveaways)")}
-            for column in ("draw_started_at", "draw_due_at", "draw_next_attempt_at", "draw_last_error"):
+            for column in ("close_at_utc", "draw_started_at", "draw_due_at", "draw_next_attempt_at", "draw_last_error"):
                 if column not in cols:
                     con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} TEXT")
             if "draw_attempts" not in cols:
@@ -105,11 +115,11 @@ class Database:
         with self.connect() as con:
             return con.execute("SELECT telegram_id FROM users WHERE blocked=0 ORDER BY first_seen").fetchall()
 
-    def create_giveaway(self, title, description="", winner_count=1):
+    def create_giveaway(self, title, description="", winner_count=1, close_at_utc=None):
         token = secrets.token_urlsafe(9)
         with self.connect() as con:
-            cur = con.execute("INSERT INTO giveaways(token,title,description,winner_count,status) VALUES(?,?,?,?,'open')",
-                              (token, title[:120], description[:1000], winner_count))
+            cur = con.execute("INSERT INTO giveaways(token,title,description,winner_count,status,close_at_utc) VALUES(?,?,?,?,'open',?)",
+                              (token, title[:120], description[:1000], winner_count, close_at_utc))
             return cur.lastrowid, token
 
     def get_giveaway_by_token(self, token):
@@ -286,6 +296,58 @@ class Database:
                 last_error=?, next_attempt_at=datetime('now', '+' || ? || ' seconds')
                 WHERE id=? AND sent_at IS NULL""",
                 (attempts, str(error)[:1000], delay, announcement_id))
+            return cur.rowcount == 1
+
+
+    def scheduled_giveaways(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM giveaways
+                WHERE status='open' AND close_at_utc IS NOT NULL ORDER BY close_at_utc""").fetchall()
+
+    def due_scheduled_closures(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM giveaways WHERE status='open'
+                AND close_at_utc IS NOT NULL AND close_at_utc<=CURRENT_TIMESTAMP
+                ORDER BY close_at_utc""").fetchall()
+
+    def queue_channel_notice(self, giveaway_id, event_key, chat_ids, message):
+        chat_ids = list(dict.fromkeys(str(x).strip() for x in chat_ids if str(x).strip()))
+        if not chat_ids:
+            return False
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            cur = con.execute("INSERT OR IGNORE INTO giveaway_notice_events(giveaway_id,event_key) VALUES(?,?)",
+                              (giveaway_id, event_key))
+            if cur.rowcount != 1:
+                return False
+            con.executemany("""INSERT OR IGNORE INTO channel_message_outbox
+                (giveaway_id,event_key,chat_id,message) VALUES(?,?,?,?)""",
+                [(giveaway_id, event_key, chat_id, message) for chat_id in chat_ids])
+            return True
+
+    def pending_channel_messages(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM channel_message_outbox
+                WHERE sent_at IS NULL AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY id""").fetchall()
+
+    def mark_channel_message_sent(self, message_id):
+        with self.connect() as con:
+            cur = con.execute("""UPDATE channel_message_outbox SET sent_at=CURRENT_TIMESTAMP,
+                last_error=NULL WHERE id=? AND sent_at IS NULL""", (message_id,))
+            return cur.rowcount == 1
+
+    def retry_channel_message(self, message_id, error, delay_seconds=None):
+        with self.connect() as con:
+            row = con.execute("""SELECT attempts FROM channel_message_outbox
+                WHERE id=? AND sent_at IS NULL""", (message_id,)).fetchone()
+            if not row:
+                return False
+            attempts = row["attempts"] + 1
+            delay = max(1, min(3600, int(delay_seconds))) if delay_seconds else min(3600, 2 ** min(attempts, 11))
+            cur = con.execute("""UPDATE channel_message_outbox SET attempts=?,last_error=?,
+                next_attempt_at=datetime('now','+' || ? || ' seconds')
+                WHERE id=? AND sent_at IS NULL""",
+                (attempts, str(error)[:1000], delay, message_id))
             return cur.rowcount == 1
 
     def stats(self):
