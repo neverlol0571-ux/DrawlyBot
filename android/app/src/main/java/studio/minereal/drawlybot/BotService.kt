@@ -190,27 +190,20 @@ class BotService : Service() {
         }, "DrawlyBotStop").start()
     }
 
-    private fun publishStatus(status: String, stats: String = runtimeStatsSnapshot()) {
-        getSharedPreferences("drawlybot_state", MODE_PRIVATE).edit()
+    private fun publishStatus(status: String, stats: String? = null) {
+        // Never call into Chaquopy from the main thread: retain the latest
+        // persisted snapshot unless a background status poll supplies fresh data.
+        val state = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
+        val snapshot = stats ?: state.getString("stats", "{}").orEmpty()
+        state.edit()
             .putString("status", status)
-            .putString("stats", stats)
+            .putString("stats", snapshot)
             .apply()
         sendBroadcast(
             Intent(ACTION_STATUS).setPackage(packageName)
                 .putExtra("status", status)
-                .putExtra("stats", stats)
+                .putExtra("stats", snapshot)
         )
-    }
-
-    private fun runtimeStatsSnapshot(): String {
-        return try {
-            if (Python.isStarted()) {
-                Python.getInstance().getModule("drawlybot.android_runtime")
-                    .callAttr("runtime_stats_json").toString()
-            } else "{}"
-        } catch (_: Exception) {
-            "{}"
-        }
     }
 
     private fun notification(message: String): Notification =
