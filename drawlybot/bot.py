@@ -456,8 +456,8 @@ class DrawlyBot:
                 winner_message=personal,
             )
             admin_notice = announcement
-            if not public_chat:
-                admin_notice += "\n\n⚠️ Публичный канал не настроен. Укажи PUBLIC_RESULTS_CHAT_ID."
+            if not public_channels:
+                admin_notice += "\n\n⚠️ Каналы итогов не настроены. Добавь ID каналов в приложении."
             for admin_id in self.config.admin_ids:
                 try:
                     self.bot.send_message(admin_id, admin_notice)
@@ -585,6 +585,20 @@ class DrawlyBot:
         self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
     def _publish_pending_announcements(self):
+        for item in self.db.pending_channel_messages():
+            try:
+                self.bot.send_message(item["chat_id"], item["message"])
+            except Exception as exc:
+                delay = self._retry_after_seconds(exc) or min(3600, 2 ** min(item["attempts"] + 1, 11))
+                self.db.retry_channel_message(
+                    item["id"], type(exc).__name__ + ": " + str(exc), delay
+                )
+                self.db.log(0, "channel_message_retry",
+                            f"{item['giveaway_id']}:{item['event_key']}:{type(exc).__name__}")
+            else:
+                self.db.mark_channel_message_sent(item["id"])
+                self.db.log(0, "channel_message_sent",
+                            f"{item['giveaway_id']}:{item['event_key']}")
         for item in self.db.pending_channel_announcements():
             try:
                 self.bot.send_message(item["chat_id"], item["message"])
@@ -657,11 +671,9 @@ class DrawlyBot:
                         f"👥 Участников: <b>{count}</b>\n⏳ До итогов — 5 минут."
                     )
                     for channel in channels:
-                        try:
-                            self.bot.send_message(channel, notice)
-                        except Exception as exc:
-                            self.db.log(0, "scheduled_close_channel_error",
-                                        f"{giveaway['id']}:{channel}:{type(exc).__name__}")
+                        self.db.enqueue_channel_message(
+                            giveaway["id"], channel, "closed", notice
+                        )
                     for admin_id in self.config.admin_ids:
                         try:
                             self.bot.send_message(admin_id, notice)
@@ -677,11 +689,9 @@ class DrawlyBot:
                         f"До закрытия осталось примерно <b>{mark} мин.</b>"
                     )
                     for channel in channels:
-                        try:
-                            self.bot.send_message(channel, text)
-                        except Exception as exc:
-                            self.db.log(0, "close_reminder_channel_error",
-                                        f"{giveaway['id']}:{mark}:{channel}:{type(exc).__name__}")
+                        self.db.enqueue_channel_message(
+                            giveaway["id"], channel, f"reminder_{mark}", text
+                        )
 
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
