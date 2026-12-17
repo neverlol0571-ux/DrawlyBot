@@ -39,6 +39,12 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(self.db.claim_draw(self.gid))
         self.assertFalse(self.db.claim_draw(self.gid))
 
+    def test_due_draw_is_persisted_for_restart_recovery(self):
+        self.db.close_giveaway(self.gid)
+        self.assertTrue(self.db.claim_draw(self.gid, 0))
+        due = self.db.due_draws()
+        self.assertEqual([row["id"] for row in due], [self.gid])
+
     def test_broadcast_targets_are_users_who_started_bot(self):
         self.db.remember_user(101, "first", "First")
         self.db.remember_user(202, "second", "Second")
