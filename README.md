@@ -18,8 +18,9 @@
 ## Запуск
 1. Скопируйте `.env.example` в `.env`.
 2. Заполните `BOT_TOKEN`, `DEVELOPER_TELEGRAM_ID`, `CLIENT_TELEGRAM_ID`, `CLIENT_USERNAME`.
-3. Установите зависимости: `python -m pip install -r requirements.txt`.
-4. Запустите: `python -m drawlybot`.
+3. Если результаты должны появляться в канале, задайте `PUBLIC_RESULTS_CHAT_ID` как `@username` или числовой ID канала и добавьте бота в администраторы с правом публикации.
+4. Установите зависимости: `python -m pip install -r requirements.txt`.
+5. Запустите: `python -m drawlybot`.
 
 Токен и реальные Telegram ID не коммитьте в Git.
 
