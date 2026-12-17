@@ -332,5 +332,12 @@ class DrawlyBot:
 
     def run(self):
         self._stop_event.clear()
-        threading.Thread(target=self._draw_scheduler, name="DrawlyDrawScheduler", daemon=True).start()
-        self.bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
+        scheduler = threading.Thread(
+            target=self._draw_scheduler, name="DrawlyDrawScheduler", daemon=True
+        )
+        scheduler.start()
+        try:
+            self.bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
+        finally:
+            self.shutdown()
+            scheduler.join(timeout=3)
