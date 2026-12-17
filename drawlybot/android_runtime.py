@@ -11,6 +11,47 @@ _instance = None
 _thread = None
 _last_error = None
 _database_path = None
+_backup_thread = None
+_backup_stop = threading.Event()
+
+
+def _write_safety_backup(database_path):
+    """Keep up to five rolling private SQLite snapshots."""
+    from pathlib import Path
+    backup_dir = Path(database_path).parent / "drawlybot-safety-backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    destination = backup_dir / f"drawlybot-{stamp}.sqlite3"
+    Database(database_path).backup_to(str(destination))
+    backups = sorted(backup_dir.glob("drawlybot-*.sqlite3"),
+                     key=lambda path: path.stat().st_mtime, reverse=True)
+    for old in backups[5:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    return str(destination)
+
+
+def _start_safety_backup_loop(database_path):
+    global _backup_thread
+    with _lock:
+        if _backup_thread is not None and _backup_thread.is_alive():
+            return
+        _backup_stop.clear()
+
+        def worker():
+            while not _backup_stop.wait(300):
+                try:
+                    _write_safety_backup(database_path)
+                except Exception:
+                    # Backup failure must never stop Telegram polling.
+                    pass
+
+        _backup_thread = threading.Thread(
+            target=worker, name="DrawlyBotSafetyBackup", daemon=True
+        )
+        _backup_thread.start()
 
 
 def configure_database_path(database_path):
@@ -18,6 +59,9 @@ def configure_database_path(database_path):
     with _lock:
         _database_path = str(database_path)
     Database(_database_path)
+    # Create a first copy immediately, then keep rolling copies every five minutes.
+    _write_safety_backup(_database_path)
+    _start_safety_backup_loop(_database_path)
     return _database_path
 
 
