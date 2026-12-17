@@ -3,6 +3,8 @@ import html
 import io
 import threading
 import time
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import telebot
 from telebot import types
@@ -140,6 +142,45 @@ class DrawlyBot:
         def stats(message):
             if self._admin_only(message):
                 self._send_stats(message.chat.id)
+
+        @self.bot.message_handler(commands=["schedule"])
+        def schedule_close_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=2)
+            if len(parts) != 3:
+                self.bot.reply_to(message, "Формат: /schedule ID YYYY-MM-DD HH:MM (время Москвы).")
+                return
+            try:
+                giveaway_id = int(parts[1])
+                local_dt = datetime.strptime(parts[2], "%Y-%m-%d %H:%M").replace(
+                    tzinfo=ZoneInfo("Europe/Moscow")
+                )
+                utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            except (ValueError, TypeError):
+                self.bot.reply_to(message, "Проверь ID и дату. Пример: /schedule 12 2026-12-20 19:30")
+                return
+            if not self.db.set_scheduled_close(giveaway_id, utc_value):
+                self.bot.reply_to(message, "Не удалось назначить закрытие: розыгрыш не найден или уже закрыт.")
+                return
+            self.db.log(message.from_user.id, "schedule_close", f"{giveaway_id}:{utc_value}")
+            self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[2] + "</b>.")
+
+        @self.bot.message_handler(commands=["unschedule"])
+        def unschedule_close_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /unschedule ID")
+                return
+            giveaway_id = int(parts[1])
+            with self.db.connect() as con:
+                cur = con.execute(
+                    "UPDATE giveaways SET scheduled_close_at=NULL, close_reminders_sent='' WHERE id=? AND status='open'",
+                    (giveaway_id,),
+                )
+            self.bot.reply_to(message, "Автозакрытие отменено." if cur.rowcount else "Открытый розыгрыш не найден.")
 
         @self.bot.message_handler(commands=["close"])
         def close_command(message):
@@ -576,9 +617,61 @@ class DrawlyBot:
                 self.db.mark_winner_notification_sent(item["id"])
                 self.db.log(0, "winner_notification_sent", str(item["giveaway_id"]))
 
+    def _scheduled_close_tick(self):
+        now = datetime.now(timezone.utc)
+        reminder_marks = (60, 50, 40, 30, 20, 10, 5, 3, 1)
+        channels = tuple(dict.fromkeys(
+            list(getattr(self.config, "public_channel_ids", ()) or ())
+            + ([self.config.public_results_chat_id] if self.config.public_results_chat_id else [])
+        ))
+        for giveaway in self.db.scheduled_open_giveaways():
+            try:
+                deadline = datetime.strptime(
+                    giveaway["scheduled_close_at"], "%Y-%m-%d %H:%M:%S"
+                ).replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                self.db.log(0, "invalid_scheduled_close", str(giveaway["id"]))
+                continue
+            remaining = (deadline - now).total_seconds()
+            if remaining <= 0:
+                if self.db.close_giveaway(giveaway["id"]):
+                    self.db.log(0, "scheduled_close", str(giveaway["id"]))
+                    count = self.db.participant_count(giveaway["id"])
+                    notice = (
+                        f"🔒 <b>Набор закрыт!</b>\n🎁 <b>{html.escape(giveaway['title'])}</b>\n"
+                        f"👥 Участников: <b>{count}</b>\n⏳ До итогов — 5 минут."
+                    )
+                    for channel in channels:
+                        try:
+                            self.bot.send_message(channel, notice)
+                        except Exception as exc:
+                            self.db.log(0, "scheduled_close_channel_error",
+                                        f"{giveaway['id']}:{channel}:{type(exc).__name__}")
+                    for admin_id in self.config.admin_ids:
+                        try:
+                            self.bot.send_message(admin_id, notice)
+                        except Exception:
+                            pass
+                    self.db.claim_draw(giveaway["id"], self.config.draw_delay_seconds)
+                continue
+            for mark in reminder_marks:
+                if remaining <= mark * 60 and self.db.mark_close_reminder_sent(giveaway["id"], mark):
+                    text = (
+                        f"⏰ <b>Скоро закрытие набора!</b>\n"
+                        f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
+                        f"До закрытия осталось примерно <b>{mark} мин.</b>"
+                    )
+                    for channel in channels:
+                        try:
+                            self.bot.send_message(channel, text)
+                        except Exception as exc:
+                            self.db.log(0, "close_reminder_channel_error",
+                                        f"{giveaway['id']}:{mark}:{channel}:{type(exc).__name__}")
+
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
             try:
+                self._scheduled_close_tick()
                 for giveaway in self.db.due_draws():
                     if self._stop_event.is_set():
                         break
