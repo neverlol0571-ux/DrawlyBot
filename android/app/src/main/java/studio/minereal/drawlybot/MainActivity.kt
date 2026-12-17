@@ -87,7 +87,8 @@ class MainActivity : ComponentActivity() {
                         Text(stats, style = MaterialTheme.typography.bodyMedium)
                         Button(modifier = Modifier.fillMaxWidth(), onClick = {
                             if (token.isBlank() || developer.isBlank() || client.isBlank() ||
-                                developer == client || developer.toLongOrNull() == null || client.toLongOrNull() == null
+                                developer == client || (developer.toLongOrNull() ?: 0L) <= 0L ||
+                                (client.toLongOrNull() ?: 0L) <= 0L
                             ) {
                                 status = "Проверь токен и два разных Telegram ID"
                             } else {
