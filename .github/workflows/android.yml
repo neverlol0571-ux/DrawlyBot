@@ -1,4 +1,5 @@
 name: Android APK
+# Build-only trigger: no application source or behavior changes.
 
 on:
   push:
