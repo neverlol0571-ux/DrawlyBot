@@ -15,6 +15,28 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_cloud_snapshot_merges_giveaway_participants_and_winners(self):
+        self.db.remember_user(987654, "winner", "Saved Winner")
+        self.db.join(self.gid, 987654, "winner", "Saved Winner")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.db.finish_with_winners(self.gid, [participant_id])
+        snapshot = self.db.export_cloud_snapshot()
+
+        remote_path = str(Path(self.tmp.name) / "remote.sqlite3")
+        remote = Database(remote_path)
+        result = remote.merge_cloud_snapshot(snapshot)
+        self.assertEqual(result["giveaways"], 1)
+        self.assertEqual(result["participants"], 1)
+        remote_giveaway = remote.get_giveaway_by_id(self.gid)
+        self.assertEqual(remote_giveaway["status"], "finished")
+        self.assertEqual(remote.participants(self.gid)[0]["telegram_id"], 987654)
+        self.assertEqual(remote.latest(["finished"])["id"], self.gid)
+        with remote.connect() as con:
+            winners = con.execute("SELECT COUNT(*) n FROM winners WHERE giveaway_id=?", (self.gid,)).fetchone()["n"]
+        self.assertEqual(winners, 1)
+
     def test_database_backup_and_restore_preserve_giveaways_and_participants(self):
         self.db.join(self.gid, 987654, "saved_user", "Saved User")
         backup = Path(self.tmp.name) / "backup.sqlite3"
