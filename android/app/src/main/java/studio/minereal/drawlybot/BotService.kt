@@ -56,6 +56,8 @@ class BotService : Service() {
     )
 
     private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var stopRequested = false
+    @Volatile private var startupInProgress = false
     private val statusPoll = object : Runnable {
         override fun run() {
             if (!Python.isStarted()) return
@@ -78,33 +80,54 @@ class BotService : Service() {
     }
 
     private fun startPythonBot() {
-        try {
-            val prefs = securePrefs()
-            val token = prefs.getString("bot_token", "").orEmpty()
-            val developerId = prefs.getString("developer_id", "").orEmpty()
-            val clientId = prefs.getString("client_id", "").orEmpty()
-            val username = prefs.getString("client_username", "").orEmpty()
-            val channel = prefs.getString("public_channel", "").orEmpty()
-            require(token.isNotBlank() && developerId.isNotBlank() && clientId.isNotBlank()) {
-                "Сначала заполни настройки бота"
-            }
-            if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-            val databaseFile = getDatabasePath("drawlybot.sqlite3")
-            databaseFile.parentFile?.mkdirs()
-            Python.getInstance().getModule("drawlybot.android_runtime").callAttr(
-                "start_bot", token, developerId.toInt(), clientId.toInt(),
-                username, channel, databaseFile.absolutePath
-            )
-            handler.removeCallbacks(statusPoll)
-            handler.post(statusPoll)
-        } catch (error: Exception) {
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, notification("Ошибка запуска: " + (error.message ?: "неизвестно")))
-            stopSelf()
+        synchronized(this) {
+            if (startupInProgress) return
+            startupInProgress = true
+            stopRequested = false
         }
+        Thread({
+            try {
+                val prefs = securePrefs()
+                val token = prefs.getString("bot_token", "").orEmpty()
+                val developerId = prefs.getString("developer_id", "").orEmpty()
+                val clientId = prefs.getString("client_id", "").orEmpty()
+                val username = prefs.getString("client_username", "").orEmpty()
+                val channel = prefs.getString("public_channel", "").orEmpty()
+                require(token.isNotBlank() && developerId.isNotBlank() && clientId.isNotBlank()) {
+                    "Сначала заполни настройки бота"
+                }
+                if (stopRequested) return@Thread
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                val databaseFile = getDatabasePath("drawlybot.sqlite3")
+                databaseFile.parentFile?.mkdirs()
+                val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
+                runtime.callAttr(
+                    "start_bot", token, developerId.toInt(), clientId.toInt(),
+                    username, channel, databaseFile.absolutePath
+                )
+                if (stopRequested) {
+                    runtime.callAttr("stop_bot")
+                    return@Thread
+                }
+                handler.post {
+                    handler.removeCallbacks(statusPoll)
+                    handler.post(statusPoll)
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, notification("Ошибка запуска: " + (error.message ?: "неизвестно")))
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            } finally {
+                startupInProgress = false
+            }
+        }, "DrawlyBotBootstrap").start()
     }
 
     private fun stopPythonBot() {
+        stopRequested = true
         handler.removeCallbacks(statusPoll)
         try {
             if (Python.isStarted()) {
