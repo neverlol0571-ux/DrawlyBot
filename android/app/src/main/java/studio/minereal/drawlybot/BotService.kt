@@ -19,6 +19,7 @@ class BotService : Service() {
     companion object {
         const val ACTION_START = "studio.minereal.drawlybot.START"
         const val ACTION_STOP = "studio.minereal.drawlybot.STOP"
+        const val ACTION_STATUS = "studio.minereal.drawlybot.STATUS"
         const val PREFS = "drawlybot_secure"
         private const val CHANNEL_ID = "drawlybot_runtime"
         private const val NOTIFICATION_ID = 41
@@ -62,10 +63,15 @@ class BotService : Service() {
         override fun run() {
             if (!Python.isStarted()) return
             try {
-                val state = Python.getInstance().getModule("drawlybot.android_runtime")
-                    .callAttr("runtime_status").toString()
+                val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
+                val state = runtime.callAttr("runtime_status").toString()
+                val stats = runtime.callAttr("runtime_stats_json").toString()
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, notification("Статус: $state"))
+                sendBroadcast(
+                    Intent(ACTION_STATUS).setPackage(packageName)
+                        .putExtra("status", state).putExtra("stats", stats)
+                )
                 if (state.startsWith("error:") || state == "stopped") {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -129,6 +135,7 @@ class BotService : Service() {
     private fun stopPythonBot() {
         stopRequested = true
         handler.removeCallbacks(statusPoll)
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra("status", "Остановлен").putExtra("stats", "{}"))
         try {
             if (Python.isStarted()) {
                 Python.getInstance().getModule("drawlybot.android_runtime").callAttr("stop_bot")
