@@ -9,6 +9,8 @@ from telebot import types
 from .config import Config
 from .db import Database
 from .draw import choose_winners
+from .schedule import format_moscow_deadline
+from datetime import datetime, timezone
 
 
 class DrawlyBot:
@@ -340,11 +342,16 @@ class DrawlyBot:
         if not self.db.close_giveaway(giveaway["id"]):
             self.bot.send_message(message.chat.id, "Не удалось закрыть розыгрыш: статус уже изменился.")
             return
+        self.db.claim_draw(giveaway["id"], 300)
         self.db.log(message.from_user.id, "close_giveaway", str(giveaway["id"]))
         count = self.db.participant_count(giveaway["id"])
+        title = html.escape(giveaway["title"])
+        self.db.queue_channel_notice(giveaway["id"], "closed", self.config.public_channels,
+            f"🔒 <b>Набор закрыт!</b>\\n🎁 {title}\\n👥 Участников: {count}")
+        self.db.queue_channel_notice(giveaway["id"], "results_in_5", self.config.public_channels,
+            f"🏆 <b>Итоги через 5 минут!</b>\\nРезультаты розыгрыша «{title}» скоро появятся здесь.")
         self.bot.send_message(message.chat.id,
-            f"🔒 Набор закрыт: <b>{html.escape(giveaway['title'])}</b>\n"
-            f"Участников: {count}. Теперь можно нажать «Подвести итоги».")
+            f"🔒 Набор закрыт: <b>{title}</b>\\n👥 Участников: {count}\\n🏆 Итоги автоматически через 5 минут.")
 
     def _draw_latest(self, message, giveaway_id=None):
         giveaway = self.db.latest(["closed"]) if giveaway_id is None else self.db.get_giveaway_by_id(giveaway_id)
@@ -376,8 +383,11 @@ class DrawlyBot:
                         pass
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
-            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\n" + "\n".join(
-                f"Место {place}: участник <b>№{participant['entry_number']}</b>"
+            announcement = f"🏆 <b>ИТОГИ РОЗЫГРЫША</b>\\n🎁 <b>{html.escape(giveaway['title'])}</b>\\n\\n" + "\\n".join(
+                f"Место {place}: " +
+                (f"<a href='tg://user?id={participant['telegram_id']}'>{html.escape(participant['display_name'])}</a>"
+                 + (f" (@{html.escape(participant['username'])})" if participant['username'] else ""))
+                + f" · номер №{participant['entry_number']}"
                 for place, participant in enumerate(selected, 1))
             public_chat = self.config.public_results_chat_id
             contact = self.contact_url()
@@ -385,13 +395,13 @@ class DrawlyBot:
             personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
             rows = self.db.finish_with_winners(
                 giveaway_id, [p["id"] for p in selected],
-                public_chat_id=public_chat or None,
-                public_message=announcement if public_chat else None,
                 winner_message=personal,
             )
+            self.db.queue_channel_notice(giveaway_id, "final_results",
+                                         self.config.public_channels, announcement)
             admin_notice = announcement
-            if not public_chat:
-                admin_notice += "\n\n⚠️ Публичный канал не настроен. Укажи PUBLIC_RESULTS_CHAT_ID."
+            if not self.config.public_channels:
+                admin_notice += "\\n\\n⚠️ Каналы не настроены. Добавь ID каналов в настройки приложения."
             for admin_id in self.config.admin_ids:
                 try:
                     self.bot.send_message(admin_id, admin_notice)
@@ -553,14 +563,48 @@ class DrawlyBot:
                 self.db.mark_winner_notification_sent(item["id"])
                 self.db.log(0, "winner_notification_sent", str(item["giveaway_id"]))
 
+    def _process_scheduled_giveaways(self):
+        channels = self.config.public_channels
+        offsets = (60, 50, 40, 30, 20, 10, 5, 3, 1)
+        now = datetime.now(timezone.utc)
+        for giveaway in self.db.scheduled_giveaways():
+            deadline = datetime.strptime(giveaway["close_at_utc"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            remaining = (deadline - now).total_seconds()
+            for minutes in offsets:
+                if 0 < remaining <= minutes * 60:
+                    self.db.queue_channel_notice(giveaway["id"], "reminder_" + str(minutes), channels,
+                        f"⏳ <b>До закрытия набора осталось {minutes} мин.</b>\\n🎁 {html.escape(giveaway['title'])}")
+        for giveaway in self.db.due_scheduled_closures():
+            if self.db.close_giveaway(giveaway["id"]):
+                self.db.claim_draw(giveaway["id"], 300)
+                count = self.db.participant_count(giveaway["id"])
+                title = html.escape(giveaway["title"])
+                self.db.queue_channel_notice(giveaway["id"], "closed", channels,
+                    f"🔒 <b>Набор закрыт!</b>\\n🎁 {title}\\n👥 Участников: {count}")
+                self.db.queue_channel_notice(giveaway["id"], "results_in_5", channels,
+                    f"🏆 <b>Итоги через 5 минут!</b>\\nРезультаты розыгрыша «{title}» скоро появятся здесь.")
+                self.db.log(0, "scheduled_giveaway_closed", str(giveaway["id"]))
+
+    def _publish_pending_channel_messages(self):
+        for item in self.db.pending_channel_messages():
+            try:
+                self.bot.send_message(item["chat_id"], item["message"])
+            except Exception as exc:
+                self.db.retry_channel_message(item["id"], type(exc).__name__ + ": " + str(exc),
+                                              self._retry_after_seconds(exc) or None)
+            else:
+                self.db.mark_channel_message_sent(item["id"])
+
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
             try:
+                self._process_scheduled_giveaways()
                 for giveaway in self.db.due_draws():
                     if self._stop_event.is_set():
                         break
                     self._complete_draw(giveaway)
                 self._publish_pending_announcements()
+                self._publish_pending_channel_messages()
                 self._publish_pending_winner_notifications()
                 self._stop_event.wait(2)
             except Exception as exc:
