@@ -69,9 +69,16 @@ class DrawlyBot:
                 if not giveaway:
                     self.bot.reply_to(message, "Эта ссылка недействительна.")
                     return
-                number, status = self.db.join(giveaway["id"], user.id, user.username,
-                                              user.full_name or str(user.id))
-                if status == "closed":
+                if self.is_admin(user.id):
+                    self.bot.reply_to(message, "🛡 Администраторам запрещено участвовать в розыгрышах. Ты можешь управлять ими через панель администратора.")
+                    return
+                number, status = self.db.join(
+                    giveaway["id"], user.id, user.username,
+                    user.full_name or str(user.id), excluded_telegram_ids=self.config.admin_ids
+                )
+                if status == "admin_forbidden":
+                    self.bot.reply_to(message, "🛡 Администраторам запрещено участвовать в розыгрышах.")
+                elif status == "closed":
                     self.bot.reply_to(message, "Регистрация в этом розыгрыше уже закрыта.")
                 elif status == "existing":
                     self.bot.reply_to(
@@ -376,9 +383,23 @@ class DrawlyBot:
                         pass
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
-            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\n" + "\n".join(
-                f"Место {place}: участник <b>№{participant['entry_number']}</b>"
-                for place, participant in enumerate(selected, 1))
+            winner_lines = []
+            for place, participant in enumerate(selected, 1):
+                display = participant["username"]
+                if display:
+                    label = "@" + html.escape(display.lstrip("@"))
+                else:
+                    label = html.escape(participant["display_name"])
+                winner_lines.append(
+                    f"🏅 <b>{place} место</b> — <a href=\"tg://user?id={participant['telegram_id']}\">{label}</a> "
+                    f"· билет <b>№{participant['entry_number']}</b>"
+                )
+            announcement = (
+                f"🏆 <b>ИТОГИ РОЗЫГРЫША</b>\n"
+                f"🎁 <b>{html.escape(giveaway['title'])}</b>\n\n"
+                + "\n".join(winner_lines)
+                + f"\n\n👥 Участников: <b>{len(participants)}</b>"
+            )
             public_chat = self.config.public_results_chat_id
             contact = self.contact_url()
             personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
