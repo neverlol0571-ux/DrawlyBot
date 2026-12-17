@@ -55,6 +55,10 @@ jobs:
           set -e
           test "$license_status" -eq 0
           "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
