@@ -443,14 +443,17 @@ class DrawlyBot:
                 + "\n".join(winner_lines)
                 + f"\n\n👥 Участников: <b>{len(participants)}</b>"
             )
-            public_chat = self.config.public_results_chat_id
+            public_channels = tuple(dict.fromkeys(
+                list(getattr(self.config, "public_channel_ids", ()) or ())
+                + ([self.config.public_results_chat_id] if self.config.public_results_chat_id else [])
+            ))
             contact = self.contact_url()
             personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
             personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
             rows = self.db.finish_with_winners(
                 giveaway_id, [p["id"] for p in selected],
-                public_chat_id=public_chat or None,
-                public_message=announcement if public_chat else None,
+                public_chat_ids=public_channels,
+                public_message=announcement if public_channels else None,
                 winner_message=personal,
             )
             admin_notice = announcement
@@ -583,6 +586,19 @@ class DrawlyBot:
         self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
     def _publish_pending_announcements(self):
+        for item in self.db.pending_channel_announcements():
+            try:
+                self.bot.send_message(item["chat_id"], item["message"])
+            except Exception as exc:
+                error = type(exc).__name__ + ": " + str(exc)
+                retry_after = self._retry_after_seconds(exc)
+                self.db.retry_channel_announcement(item["id"], error, delay_seconds=retry_after or None)
+                self.db.log(0, "channel_announcement_retry",
+                            f"{item['giveaway_id']}:{item['chat_id']}:{type(exc).__name__}")
+            else:
+                self.db.mark_channel_announcement_sent(item["id"])
+                self.db.log(0, "channel_announcement_sent",
+                            f"{item['giveaway_id']}:{item['chat_id']}")
         for item in self.db.pending_public_announcements():
             try:
                 self.bot.send_message(item["chat_id"], item["message"])
