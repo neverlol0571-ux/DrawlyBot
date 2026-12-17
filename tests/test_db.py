@@ -45,6 +45,31 @@ class DatabaseTests(unittest.TestCase):
         due = self.db.due_draws()
         self.assertEqual([row["id"] for row in due], [self.gid])
 
+    def test_failed_draw_retry_is_delayed_and_persisted(self):
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        self.assertEqual(len(self.db.due_draws()), 1)
+        self.assertTrue(self.db.schedule_draw_retry(self.gid, "temporary failure"))
+        giveaway = self.db.get_giveaway_by_token(self.token)
+        self.assertEqual(giveaway["draw_attempts"], 1)
+        self.assertEqual(giveaway["draw_last_error"], "temporary failure")
+        self.assertEqual(len(self.db.due_draws()), 0)
+
+    def test_winner_must_belong_to_giveaway(self):
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        with self.assertRaises(ValueError):
+            self.db.finish_with_winners(self.gid, [999999])
+        self.assertEqual(self.db.latest(["drawing"])["id"], self.gid)
+
+    def test_winner_cannot_be_recorded_twice(self):
+        self.db.join(self.gid, 123, "a", "A")
+        participant_id = self.db.participants(self.gid)[0]["id"]
+        self.db.close_giveaway(self.gid)
+        self.db.claim_draw(self.gid, 0)
+        with self.assertRaises(ValueError):
+            self.db.finish_with_winners(self.gid, [participant_id, participant_id])
+
     def test_broadcast_targets_are_users_who_started_bot(self):
         self.db.remember_user(101, "first", "First")
         self.db.remember_user(202, "second", "Second")
