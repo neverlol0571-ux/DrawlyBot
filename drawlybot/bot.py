@@ -1,12 +1,10 @@
 import csv
-import threading
 import html
 import io
 import threading
 import time
 
 import telebot
-import time
 from telebot import types
 from .config import Config
 from .db import Database
