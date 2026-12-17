@@ -140,6 +140,56 @@ def app_close_giveaway(giveaway_id):
     return "Набор закрыт"
 
 
+
+def app_broadcast(caption, file_paths_json="[]"):
+    """Broadcast text and up to ten local files to users who started the bot."""
+    import os
+    with _lock:
+        instance = _instance
+    if instance is None:
+        raise RuntimeError("Сначала запусти Telegram-бота")
+    caption = str(caption or "").strip()
+    try:
+        paths = json.loads(str(file_paths_json or "[]"))
+    except Exception as exc:
+        raise ValueError("Некорректный список файлов") from exc
+    if not isinstance(paths, list) or len(paths) > 10:
+        raise ValueError("Можно прикрепить не более 10 файлов за одну рассылку")
+    paths = [str(path) for path in paths]
+    if not caption and not paths:
+        raise ValueError("Добавь текст или хотя бы один файл")
+    for path in paths:
+        if not os.path.isfile(path):
+            raise ValueError("Файл не найден: " + os.path.basename(path))
+        if os.path.getsize(path) > 49 * 1024 * 1024:
+            raise ValueError("Файл больше лимита Telegram Bot API: " + os.path.basename(path))
+    targets = instance.db.broadcast_targets()
+    sent, failed = 0, 0
+    for target in targets:
+        try:
+            if not paths:
+                instance.bot.send_message(target["telegram_id"], caption)
+            else:
+                for index, path in enumerate(paths):
+                    with open(path, "rb") as stream:
+                        stream.name = os.path.basename(path)
+                        if index == 0 and caption:
+                            instance.bot.send_document(target["telegram_id"], stream, caption=caption)
+                        else:
+                            instance.bot.send_document(target["telegram_id"], stream)
+            sent += 1
+        except Exception as exc:
+            failed += 1
+            if instance._is_permanent_delivery_error(exc):
+                instance.db.set_user_blocked(target["telegram_id"])
+            else:
+                instance.db.log(0, "broadcast_delivery_error",
+                                str(target["telegram_id"]) + ":" + type(exc).__name__)
+    instance.db.log(instance.config.developer_id, "broadcast_completed",
+                    json.dumps({"sent": sent, "failed": failed, "files": len(paths)}, ensure_ascii=False))
+    return json.dumps({"sent": sent, "failed": failed, "total": len(targets)}, ensure_ascii=False)
+
+
 def app_draw_giveaway(giveaway_id):
     with _lock:
         instance = _instance
