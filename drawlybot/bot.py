@@ -187,12 +187,14 @@ class DrawlyBot:
                 self.bot.reply_to(message, "Формат: /unschedule ID")
                 return
             giveaway_id = int(parts[1])
-            with self.db.connect() as con:
-                cur = con.execute(
-                    "UPDATE giveaways SET scheduled_close_at=NULL, close_reminders_sent='' WHERE id=? AND status='open'",
-                    (giveaway_id,),
-                )
-            self.bot.reply_to(message, "Автозакрытие отменено." if cur.rowcount else "Открытый розыгрыш не найден.")
+            cancelled = self.db.cancel_scheduled_close(giveaway_id)
+            if cancelled:
+                self.db.log(message.from_user.id, "unschedule_close", str(giveaway_id))
+            self.bot.reply_to(
+                message,
+                "Автозакрытие отменено. Неотправленные объявления о старом времени удалены."
+                if cancelled else "Активное расписание для этого открытого розыгрыша не найдено."
+            )
 
         @self.bot.message_handler(commands=["close"])
         def close_command(message):
