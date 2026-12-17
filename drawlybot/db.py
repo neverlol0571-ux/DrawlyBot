@@ -1,5 +1,6 @@
 import sqlite3
 import secrets
+import os
 from contextlib import contextmanager
 
 SCHEMA = """
@@ -107,6 +108,41 @@ class Database:
             raise
         finally:
             con.close()
+
+    def backup_to(self, destination_path):
+        """Create a consistent SQLite snapshot while the bot may still be running."""
+        destination_path = os.path.abspath(destination_path)
+        os.makedirs(os.path.dirname(destination_path), exist_ok=True)
+        source = sqlite3.connect(self.path, timeout=20)
+        target = sqlite3.connect(destination_path, timeout=20)
+        try:
+            source.execute("PRAGMA busy_timeout=20000")
+            source.backup(target)
+            target.commit()
+        finally:
+            target.close()
+            source.close()
+        return os.path.getsize(destination_path)
+
+    def restore_from(self, source_path):
+        """Restore a backup atomically through SQLite's online backup API."""
+        source_path = os.path.abspath(source_path)
+        if not os.path.isfile(source_path):
+            raise FileNotFoundError("Файл резервной копии не найден")
+        source = sqlite3.connect(source_path, timeout=20)
+        target = sqlite3.connect(self.path, timeout=20)
+        try:
+            source.execute("PRAGMA busy_timeout=20000")
+            target.execute("PRAGMA busy_timeout=20000")
+            source.backup(target)
+            target.commit()
+        finally:
+            target.close()
+            source.close()
+        # Re-open through Database to apply any newer schema migrations.
+        with self.connect() as con:
+            con.execute("PRAGMA integrity_check").fetchone()
+        return os.path.getsize(self.path)
 
     def log(self, actor_id, action, details=""):
         with self.connect() as con:
