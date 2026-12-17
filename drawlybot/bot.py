@@ -73,9 +73,17 @@ class DrawlyBot:
                 if status == "closed":
                     self.bot.reply_to(message, "Регистрация в этом розыгрыше уже закрыта.")
                 elif status == "existing":
-                    self.bot.reply_to(message, f"Ты уже участвуешь! Твой номер: <b>№{number}</b>.")
+                    self.bot.reply_to(
+                        message,
+                        f"Ты уже участвуешь в розыгрыше <b>{html.escape(giveaway['title'])}</b>! "
+                        f"Твой номер: <b>№{number}</b>."
+                    )
                 else:
-                    self.bot.reply_to(message, f"🎉 Регистрация успешна!\nТвой номер: <b>№{number}</b>.")
+                    intro = f"🎉 Регистрация в розыгрыше <b>{html.escape(giveaway['title'])}</b> успешна!\\n"
+                    if giveaway["description"]:
+                        intro += f"\\n{html.escape(giveaway['description'])}\\n"
+                    intro += f"\\nТвой номер: <b>№{number}</b>."
+                    self.bot.reply_to(message, intro)
                 return
             self.bot.reply_to(message, "🎁 Добро пожаловать в DrawlyBot!\nПерейди по ссылке конкретного розыгрыша, чтобы принять участие.")
 
