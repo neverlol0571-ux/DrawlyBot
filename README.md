@@ -38,7 +38,7 @@
 
 ## Android-приложение
 
-Исходный Android-проект находится в папке `android/`. Это отдельное приложение на Kotlin с foreground service и встроенным Python 3.11 через Chaquopy; Termux не требуется. Токен бота сохраняется в зашифрованных настройках Android, SQLite-база — в приватном каталоге приложения.
+Исходный Android-проект находится в папке `android/`. Это отдельное приложение на Kotlin с foreground service и встроенным Python 3.11 через Chaquopy; Termux не требуется. В приложении отображаются состояние runtime и основные счётчики пользователей, регистраций и розыгрышей. Токен бота сохраняется в зашифрованных настройках Android, SQLite-база — в приватном каталоге приложения.
 
 Откройте `android/` в Android Studio с JDK 17 и Android SDK Platform 35 / Build Tools 35.0.0. В `.github/workflows/android.yml` настроена автоматическая debug-сборка и публикация APK/log как workflow artifacts; фактическая успешная сборка и проверка на устройстве пока не подтверждены. Для Android 14+ заявлен foreground service типа `specialUse`; перед публикацией в Google Play потребуется проверка соответствия правилам фоновых служб.
 
