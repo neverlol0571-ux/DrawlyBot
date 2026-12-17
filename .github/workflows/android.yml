@@ -1,4 +1,4 @@
-name: Android debug APK
+name: Android APK
 
 on:
   push:
@@ -48,6 +48,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Validate signing configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          values=(DRAWLYBOT_KEYSTORE_BASE64 DRAWLYBOT_STORE_PASSWORD DRAWLYBOT_KEY_ALIAS DRAWLYBOT_KEY_PASSWORD)
+          present=0
+          for name in "${values[@]}"; do
+            value="${!name:-}"
+            if [[ -n "$value" ]]; then present=$((present + 1)); fi
+          done
+          if [[ "$present" -ne 0 && "$present" -ne "${#values[@]}" ]]; then
+            echo "::error::Release signing is partially configured. Set all four DRAWLYBOT_* GitHub Actions secrets or leave all four empty."
+            exit 1
+          fi
+          if [[ "$present" -eq 0 ]]; then
+            echo "Persistent signing secrets are not configured; only the debug APK will be produced."
+          else
+            echo "All persistent signing inputs are present."
+          fi
       - name: Install Android SDK 35
         shell: bash
         run: |
@@ -73,14 +92,29 @@ jobs:
         shell: bash
         run: set -o pipefail; gradle --no-daemon :app:assembleDebug 2>&1 | tee android-build-output.log
         working-directory: android
+      - name: Verify debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -s "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          echo "Application ID: $(grep -o 'applicationId = "[^"]*"' android/app/build.gradle.kts | head -n1)"
+          sha256sum "$APK"
       - name: Prepare persistent release keystore
         if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$DRAWLYBOT_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/drawlybot-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/drawlybot-release.jks" -storepass "$DRAWLYBOT_STORE_PASSWORD" -alias "$DRAWLYBOT_KEY_ALIAS" >/dev/null
         env:
           DRAWLYBOT_KEYSTORE_BASE64: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 }}
-        run: |
-          echo "$DRAWLYBOT_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/drawlybot-release.jks"
+          DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
+          DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
       - name: Assemble signed release APK
-        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' && env.DRAWLYBOT_STORE_PASSWORD != '' && env.DRAWLYBOT_KEY_ALIAS != '' && env.DRAWLYBOT_KEY_PASSWORD != '' }}
+        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
         env:
           DRAWLYBOT_KEYSTORE_PATH: ${{ runner.temp }}/drawlybot-release.jks
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
@@ -88,8 +122,16 @@ jobs:
           DRAWLYBOT_KEY_PASSWORD: ${{ env.DRAWLYBOT_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
         working-directory: android
+      - name: Verify signed release APK
+        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
       - name: Upload signed release APK
-        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' && env.DRAWLYBOT_STORE_PASSWORD != '' && env.DRAWLYBOT_KEY_ALIAS != '' && env.DRAWLYBOT_KEY_PASSWORD != '' }}
+        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: DrawlyBot-release
