@@ -193,6 +193,11 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(rows[1]["title"], "Тест")
         self.assertEqual(rows[1]["participant_count"], 1)
 
+    def test_get_giveaway_by_id_returns_exact_giveaway(self):
+        found = self.db.get_giveaway_by_id(self.gid)
+        self.assertEqual(found["title"], "Тест")
+        self.assertIsNone(self.db.get_giveaway_by_id(999999))
+
     def test_stats_count_registered_users_and_activity(self):
         self.db.remember_user(101, "first", "First")
         self.db.remember_user(202, "second", "Second")
