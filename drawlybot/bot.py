@@ -59,6 +59,7 @@ class DrawlyBot:
         kb.row("📋 Статистика", "🔒 Закрыть набор")
         kb.row("🏆 Подвести итоги")
         kb.row("📢 Рассылка", "📄 Экспорт участников")
+        kb.row("⏰ Автозакрытие по МСК")
         return kb
 
     def _register_handlers(self):
@@ -141,6 +142,17 @@ class DrawlyBot:
         def stats(message):
             if self._admin_only(message):
                 self._send_stats(message.chat.id)
+
+        @self.bot.message_handler(func=lambda message: (message.text or "").strip() == "⏰ Автозакрытие по МСК")
+        def schedule_menu(message):
+            if not self._admin_only(message):
+                return
+            prompt = self.bot.reply_to(
+                message,
+                "⏰ Отправь ID розыгрыша, дату и время по Москве.\\n"
+                "Формат: <code>12 2026-12-20 19:30</code>",
+            )
+            self.bot.register_next_step_handler(prompt, self._schedule_from_panel)
 
         @self.bot.message_handler(commands=["schedule"])
         def schedule_close_command(message):
@@ -429,6 +441,31 @@ class DrawlyBot:
                 giveaway_id, channel, event_key, message
             ))
         return queued
+
+    def _schedule_from_panel(self, message):
+        if not self._admin_only(message):
+            return
+        parts = (message.text or "").split(maxsplit=2)
+        if len(parts) != 3:
+            self.bot.reply_to(message, "Неверный формат. Пример: <code>12 2026-12-20 19:30</code>")
+            return
+        try:
+            giveaway_id = int(parts[0])
+            local_dt = datetime.strptime(parts[1] + " " + parts[2], "%Y-%m-%d %H:%M").replace(
+                tzinfo=timezone(timedelta(hours=3))
+            )
+            if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+                raise ValueError("deadline must be in the future")
+            utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        except (ValueError, TypeError):
+            self.bot.reply_to(message, "Проверь ID и дату. Время должно быть в будущем.")
+            return
+        if not self.db.set_scheduled_close(giveaway_id, utc_value):
+            self.bot.reply_to(message, "Открытый розыгрыш не найден.")
+            return
+        self.db.log(message.from_user.id, "schedule_close_panel", f"{giveaway_id}:{utc_value}")
+        self.queue_schedule_announcement(giveaway_id, utc_value)
+        self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[1] + " " + parts[2] + "</b>.")
 
     def _finish_create_giveaway(self, message, title, winner_count, description):
         giveaway_id, token = self.db.create_giveaway(
