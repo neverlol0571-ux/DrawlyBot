@@ -51,8 +51,21 @@ class MainActivity : ComponentActivity() {
                 var client by remember { mutableStateOf(prefs.getString("client_id", "").orEmpty()) }
                 var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
-                var status by remember { mutableStateOf("Остановлен") }
-                var stats by remember { mutableStateOf("Пользователи: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0") }
+                val savedState = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
+                var status by remember { mutableStateOf(savedState.getString("status", "Остановлен") ?: "Остановлен") }
+                var stats by remember {
+                    mutableStateOf(
+                        savedState.getString("stats", null)?.let { raw ->
+                            try {
+                                val data = JSONObject(raw)
+                                "Пользователи: ${data.optInt("users")} · Регистрации: ${data.optInt("entries")} · " +
+                                    "Розыгрыши: ${data.optInt("giveaways")} · Открытые: ${data.optInt("open")}"
+                            } catch (_: Exception) {
+                                "Пользователи: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
+                            }
+                        } ?: "Пользователи: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
+                    )
+                }
                 DisposableEffect(Unit) {
                     val receiver = object : BroadcastReceiver() {
                         override fun onReceive(context: Context?, intent: Intent?) {
