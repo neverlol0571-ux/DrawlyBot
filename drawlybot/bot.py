@@ -85,7 +85,21 @@ class DrawlyBot:
                     intro += f"\nТвой номер: <b>№{number}</b>."
                     self.bot.reply_to(message, intro)
                 return
-            self.bot.reply_to(message, "🎁 Добро пожаловать в DrawlyBot!\nПерейди по ссылке конкретного розыгрыша, чтобы принять участие.")
+            if self.is_admin(user.id):
+                role = "разработчик" if user.id == self.config.developer_id else "заказчик"
+                self.bot.send_message(
+                    message.chat.id,
+                    f"🛠 <b>Панель администратора DrawlyBot</b>\\n"
+                    f"Роль: <b>{role}</b>\\n"
+                    "Выбери действие в меню ниже.",
+                    reply_markup=self._panel_keyboard(),
+                )
+            else:
+                self.bot.send_message(
+                    message.chat.id,
+                    "🎁 Добро пожаловать в DrawlyBot!\\n"
+                    "Перейди по ссылке конкретного розыгрыша, чтобы принять участие."
+                )
 
         @self.bot.message_handler(commands=["panel"])
         def panel(message):
