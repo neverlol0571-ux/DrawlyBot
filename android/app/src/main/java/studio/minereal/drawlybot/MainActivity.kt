@@ -38,11 +38,12 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val backupExporter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri ->
-        if (uri != null) exportDatabaseBackup(uri)
+        if (uri != null) exportDatabaseBackup(uri, backupPasswordForAction)
     }
     private val backupImporter = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importDatabaseBackup(uri)
+        if (uri != null) importDatabaseBackup(uri, backupPasswordForAction)
     }
+    private var backupPasswordForAction: String = ""
     private var selectedFiles by mutableStateOf<List<File>>(emptyList())
     private var onFilesChanged: ((List<File>) -> Unit)? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -60,37 +61,41 @@ class MainActivity : ComponentActivity() {
         throw IllegalStateException(error.message ?: "Не удалось запустить резервное копирование")
     }
 
-    private fun exportDatabaseBackup(destination: Uri) {
+    private fun exportDatabaseBackup(destination: Uri, password: String) {
         Thread({
-            val temp = File(cacheDir, "drawlybot_backup.sqlite3")
+            val database = File(cacheDir, "drawlybot_backup.sqlite3")
+            val archive = File(cacheDir, "drawlybot_backup.drb")
             try {
-                backupRuntime().callAttr("app_backup_to", temp.absolutePath)
-                contentResolver.openOutputStream(destination)?.use { output ->
-                    temp.inputStream().use { input -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Не удалось открыть файл для записи")
-                runOnUiThread { Toast.makeText(this, "Резервная копия сохранена", Toast.LENGTH_LONG).show() }
+                require(password.length >= 10) { "Пароль резервной копии должен содержать минимум 10 символов" }
+                backupRuntime().callAttr("app_backup_to", database.absolutePath)
+                val values = securePrefs().all.filterValues { it is String }.mapValues { it.value as String }
+                DrawlyBackup.encrypt(database, values, archive, password)
+                contentResolver.openOutputStream(destination)?.use { output -> archive.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                runOnUiThread { Toast.makeText(this, "Зашифрованная копия базы и настроек сохранена", Toast.LENGTH_LONG).show() }
             } catch (error: Exception) {
                 runOnUiThread { Toast.makeText(this, "Ошибка резервного копирования: ${error.message}", Toast.LENGTH_LONG).show() }
-            } finally {
-                temp.delete()
-            }
+            } finally { database.delete(); archive.delete() }
         }, "DrawlyBotBackupExport").start()
     }
 
-    private fun importDatabaseBackup(source: Uri) {
+    private fun importDatabaseBackup(source: Uri, password: String) {
         Thread({
-            val temp = File(cacheDir, "drawlybot_restore.sqlite3")
+            val encrypted = File(cacheDir, "drawlybot_restore.drb")
+            val database = File(cacheDir, "drawlybot_restore.sqlite3")
             try {
-                contentResolver.openInputStream(source)?.use { input ->
-                    temp.outputStream().use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Не удалось прочитать файл резервной копии")
-                backupRuntime().callAttr("app_restore_from", temp.absolutePath)
-                runOnUiThread { Toast.makeText(this, "Данные восстановлены. Перезапусти бота.", Toast.LENGTH_LONG).show() }
+                require(password.length >= 10) { "Введи пароль резервной копии (минимум 10 символов)" }
+                contentResolver.openInputStream(source)?.use { input -> encrypted.outputStream().use { input.copyTo(it) } }
+                    ?: throw IllegalStateException("Не удалось прочитать резервную копию")
+                val restored = DrawlyBackup.decrypt(encrypted, database, password)
+                backupRuntime().callAttr("app_restore_from", database.absolutePath)
+                val editor = securePrefs().edit()
+                restored.forEach { (key, value) -> editor.putString(key, value) }
+                editor.apply()
+                runOnUiThread { Toast.makeText(this, "База и настройки восстановлены. Перезапусти приложение.", Toast.LENGTH_LONG).show() }
             } catch (error: Exception) {
                 runOnUiThread { Toast.makeText(this, "Восстановление не выполнено: ${error.message}", Toast.LENGTH_LONG).show() }
-            } finally {
-                temp.delete()
-            }
+            } finally { encrypted.delete(); database.delete() }
         }, "DrawlyBotBackupImport").start()
     }
 
@@ -133,6 +138,8 @@ class MainActivity : ComponentActivity() {
                 var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
                 var cloudKey by remember { mutableStateOf(prefs.getString("cloud_control_key", "").orEmpty()) }
+                var backupPassword by remember { mutableStateOf("") }
+                SideEffect { backupPasswordForAction = backupPassword }
                 val savedState = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
                 var status by remember { mutableStateOf(savedState.getString("status", "Остановлен") ?: "Остановлен") }
                 var stats by remember { mutableStateOf(savedState.getString("stats", "{}") ?: "{}") }
@@ -307,15 +314,12 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(username, { username = it.removePrefix("@") }, label = { Text("Username заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(channel, { channel = it }, label = { Text("ID каналов через запятую (бот — администратор)") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(cloudKey, { cloudKey = it.trim() }, label = { Text("Ключ облачной синхронизации (одинаковый на двух телефонах)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(backupPassword, { backupPassword = it }, label = { Text("Пароль резервной копии (от 10 символов)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = {
-                                        backupExporter.launch("DrawlyBot-backup.sqlite3")
-                                    }, modifier = Modifier.weight(1f)) { Text("Сохранить копию") }
-                                    OutlinedButton(onClick = {
-                                        backupImporter.launch(arrayOf("application/octet-stream", "application/vnd.sqlite3", "*/*"))
-                                    }, modifier = Modifier.weight(1f)) { Text("Восстановить") }
+                                    OutlinedButton(enabled = backupPassword.length >= 10, onClick = { backupExporter.launch("DrawlyBot-full-backup.drb") }, modifier = Modifier.weight(1f)) { Text("Сохранить всё") }
+                                    OutlinedButton(enabled = backupPassword.length >= 10, onClick = { backupImporter.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Восстановить всё") }
                                 }
-                                Text("Резервная копия содержит базу розыгрышей, участников, результатов и очереди уведомлений. Токен Telegram и ключ облака не экспортируются.", style = MaterialTheme.typography.bodySmall)
+                                Text("Зашифрованная копия включает базу, розыгрыши, участников, победителей, очереди, токен Telegram, ID администраторов, каналы и ключ облака. Пароль не теряй: без него восстановить копию нельзя.", style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(enabled = cloudKey.length >= 32, onClick = {
                                     prefs.edit().putString("cloud_control_key", cloudKey.trim()).apply()
                                     ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_CONNECT_CLOUD))
