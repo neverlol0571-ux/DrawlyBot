@@ -355,6 +355,21 @@ class BotService : Service() {
                             lastSnapshotSync = now
                         }
                         wasLeader = cloudLeader
+                        val cloudStatus = client.call("status", JSONObject().put("device_id", id))
+                        val control = cloudStatus.optJSONObject("control")
+                        val desired = control?.optString("desired_state", "stopped") ?: "stopped"
+                        val leaderId = control?.optString("leader_device_id", "") ?: ""
+                        if (!cloudLeader) {
+                            val remoteLabel = if (desired == "running") {
+                                "Бот работает на другом устройстве"
+                            } else {
+                                "Облачный режим · бот остановлен"
+                            }
+                            val currentStats = if (runtime != null) {
+                                try { runtime.callAttr("runtime_stats_json").toString() } catch (_: Exception) { null }
+                            } else null
+                            publishStatus(remoteLabel, currentStats)
+                        }
                         if (cloudLeader) {
                             val response = client.call("poll", JSONObject().put("device_id", id))
                             val command = response.optJSONObject("command")
