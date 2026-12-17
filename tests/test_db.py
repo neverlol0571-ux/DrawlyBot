@@ -15,6 +15,22 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_cloud_snapshot_propagates_scheduled_close_cancellation(self):
+        self.db.set_scheduled_close(self.gid, "2026-12-20 16:30:00")
+        remote = Database(str(Path(self.tmp.name) / "schedule_remote.sqlite3"))
+        remote.merge_cloud_snapshot(self.db.export_cloud_snapshot())
+        self.assertEqual(
+            remote.get_giveaway_by_id(self.gid)["scheduled_close_at"],
+            "2026-12-20 16:30:00",
+        )
+        with self.db.connect() as con:
+            con.execute(
+                "UPDATE giveaways SET scheduled_close_at=NULL,close_reminders_sent='' WHERE id=?",
+                (self.gid,),
+            )
+        remote.merge_cloud_snapshot(self.db.export_cloud_snapshot())
+        self.assertIsNone(remote.get_giveaway_by_id(self.gid)["scheduled_close_at"])
+
     def test_cloud_snapshot_merges_giveaway_participants_and_winners(self):
         self.db.remember_user(987654, "winner", "Saved Winner")
         self.db.join(self.gid, 987654, "winner", "Saved Winner")
