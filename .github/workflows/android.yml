@@ -25,6 +25,7 @@ env:
   DRAWLYBOT_STORE_PASSWORD: ${{ secrets.DRAWLYBOT_STORE_PASSWORD }}
   DRAWLYBOT_KEY_ALIAS: ${{ secrets.DRAWLYBOT_KEY_ALIAS }}
   DRAWLYBOT_KEY_PASSWORD: ${{ secrets.DRAWLYBOT_KEY_PASSWORD }}
+  DRAWLYBOT_VERSION_CODE: ${{ github.run_number }}
 
 concurrency:
   group: drawlybot-android-${{ github.ref }}
@@ -63,7 +64,8 @@ jobs:
             exit 1
           fi
           if [[ "$present" -eq 0 ]]; then
-            echo "Persistent signing secrets are not configured; only the debug APK will be produced."
+            echo "::error::Persistent release signing is required. Add all four DRAWLYBOT_* secrets before building an installable update."
+            exit 1
           else
             echo "All persistent signing inputs are present."
           fi
@@ -103,7 +105,7 @@ jobs:
           echo "Application ID: $(grep -o 'applicationId = "[^"]*"' android/app/build.gradle.kts | head -n1)"
           sha256sum "$APK"
       - name: Prepare persistent release keystore
-        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -114,7 +116,7 @@ jobs:
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
           DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
       - name: Assemble signed release APK
-        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        if: always()
         env:
           DRAWLYBOT_KEYSTORE_PATH: ${{ runner.temp }}/drawlybot-release.jks
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
@@ -123,7 +125,7 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
         working-directory: android
       - name: Verify signed release APK
-        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        if: always()
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
@@ -131,7 +133,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
       - name: Upload signed release APK
-        if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: DrawlyBot-release
@@ -149,7 +151,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: DrawlyBot-debug
+          name: DrawlyBot-debug-CI-ONLY-DO-NOT-INSTALL-OVER-RELEASE
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
