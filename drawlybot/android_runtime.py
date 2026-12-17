@@ -172,7 +172,6 @@ def app_broadcast(caption, file_paths_json="[]"):
             else:
                 for index, path in enumerate(paths):
                     with open(path, "rb") as stream:
-                        stream.name = os.path.basename(path)
                         if index == 0 and caption:
                             instance.bot.send_document(target["telegram_id"], stream, caption=caption)
                         else:
