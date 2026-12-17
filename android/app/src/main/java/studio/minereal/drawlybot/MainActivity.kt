@@ -1,7 +1,10 @@
 package studio.minereal.drawlybot
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(
@@ -43,6 +47,25 @@ class MainActivity : ComponentActivity() {
                 var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
                 var status by remember { mutableStateOf("Остановлен") }
+                var stats by remember { mutableStateOf("Пользователи: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0") }
+                DisposableEffect(Unit) {
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context?, intent: Intent?) {
+                            if (intent?.action != BotService.ACTION_STATUS) return
+                            status = intent.getStringExtra("status") ?: status
+                            try {
+                                val data = JSONObject(intent.getStringExtra("stats") ?: "{}")
+                                stats = "Пользователи: ${data.optInt("users")} · Регистрации: ${data.optInt("entries")} · " +
+                                    "Розыгрыши: ${data.optInt("giveaways")} · Открытые: ${data.optInt("open")}"
+                            } catch (_: Exception) { }
+                        }
+                    }
+                    ContextCompat.registerReceiver(
+                        this@MainActivity, receiver, IntentFilter(BotService.ACTION_STATUS),
+                        ContextCompat.RECEIVER_NOT_EXPORTED
+                    )
+                    onDispose { unregisterReceiver(receiver) }
+                }
                 Surface(Modifier.fillMaxSize()) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -61,6 +84,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedTextField(channel, { channel = it },
                             label = { Text("Канал итогов (необязательно)") }, modifier = Modifier.fillMaxWidth())
                         Text("Статус: $status", style = MaterialTheme.typography.titleMedium)
+                        Text(stats, style = MaterialTheme.typography.bodyMedium)
                         Button(modifier = Modifier.fillMaxWidth(), onClick = {
                             if (token.isBlank() || developer.isBlank() || client.isBlank() ||
                                 developer == client || developer.toLongOrNull() == null || client.toLongOrNull() == null
