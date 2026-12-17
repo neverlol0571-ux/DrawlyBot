@@ -86,6 +86,7 @@ class BotService : Service() {
                 }
                 handler.post {
                     try {
+                        if (stopRequested) return@post
                         if (failure != null) {
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification(failure!!))
