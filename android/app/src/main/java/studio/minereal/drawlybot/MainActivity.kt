@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                 var client by remember { mutableStateOf(prefs.getString("client_id", "").orEmpty()) }
                 var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
+                var cloudKey by remember { mutableStateOf(prefs.getString("cloud_control_key", "").orEmpty()) }
                 val savedState = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
                 var status by remember { mutableStateOf(savedState.getString("status", "Остановлен") ?: "Остановлен") }
                 var stats by remember { mutableStateOf(savedState.getString("stats", "{}") ?: "{}") }
@@ -153,13 +154,13 @@ class MainActivity : ComponentActivity() {
                                         if (token.isBlank() || d == null || c == null || d <= 0 || c <= 0 || d == c) {
                                             message = "Проверь токен и два разных числовых Telegram ID"
                                         } else {
-                                            prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).apply()
+                                            prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).putString("cloud_control_key", cloudKey.trim()).apply()
                                             ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START))
                                             status = "Подключаем Telegram…"
                                         }
                                     }, modifier = Modifier.weight(1f)) { Text("Запустить") }
                                     OutlinedButton(onClick = {
-                                        startService(Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_STOP))
+                                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_STOP))
                                         status = "Остановка…"
                                     }, modifier = Modifier.weight(1f)) { Text("Остановить") }
                                     OutlinedButton(onClick = {
@@ -170,7 +171,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        Card(shape = RoundedCornerShape(24.dp)) {
+                        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.075f))) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("➕ Создать розыгрыш", style = MaterialTheme.typography.titleLarge)
                                 OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -255,6 +256,12 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(client, { client = it.filter(Char::isDigit) }, label = { Text("Telegram ID заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(username, { username = it.removePrefix("@") }, label = { Text("Username заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(channel, { channel = it }, label = { Text("ID каналов через запятую (бот — администратор)") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(cloudKey, { cloudKey = it.trim() }, label = { Text("Ключ облачной синхронизации (одинаковый на двух телефонах)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                                OutlinedButton(enabled = cloudKey.length >= 32, onClick = {
+                                    prefs.edit().putString("cloud_control_key", cloudKey.trim()).apply()
+                                    ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_CONNECT_CLOUD))
+                                    message = "Подключаем облачный контроль. Держи DrawlyBot активным на обоих устройствах."
+                                }, modifier = Modifier.fillMaxWidth()) { Text("☁ Подключить синхронизацию устройств") }
                                 Text("Оба администратора получают одинаковые права управления. Сохрани настройки кнопкой «Запустить».", style = MaterialTheme.typography.bodySmall)
                             }
                         }
