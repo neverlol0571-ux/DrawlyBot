@@ -185,7 +185,7 @@ class Database:
                     continue
                 giveaway_id = int(item.get("giveaway_id") or row.get("id"))
                 current = con.execute(
-                    "SELECT status FROM giveaways WHERE id=?", (giveaway_id,)
+                    "SELECT status,scheduled_close_at,close_reminders_sent FROM giveaways WHERE id=?", (giveaway_id,)
                 ).fetchone()
                 if current is None:
                     columns = [
@@ -204,21 +204,22 @@ class Database:
                     remote_status = str(row.get("status") or "open")
                     local_status = str(current["status"])
                     chosen_status = remote_status if status_rank.get(remote_status, 0) >= status_rank.get(local_status, 0) else local_status
+                    remote_is_at_least_as_advanced = status_rank.get(remote_status, 0) >= status_rank.get(local_status, 0)
+                    scheduled_close = row.get("scheduled_close_at") if remote_is_at_least_as_advanced else current["scheduled_close_at"]
+                    reminder_marks = row.get("close_reminders_sent") if remote_is_at_least_as_advanced else current["close_reminders_sent"]
                     con.execute("""UPDATE giveaways SET
                         title=?,description=?,status=?,
                         winner_count=?,closed_at=COALESCE(?,closed_at),
                         finished_at=COALESCE(?,finished_at),
                         draw_started_at=COALESCE(?,draw_started_at),
                         draw_due_at=COALESCE(?,draw_due_at),
-                        scheduled_close_at=COALESCE(?,scheduled_close_at),
-                        close_reminders_sent=CASE WHEN ? IS NOT NULL THEN ? ELSE close_reminders_sent END
+                        scheduled_close_at=?,close_reminders_sent=?
                         WHERE id=?""",
                         (
                             row.get("title",""), row.get("description",""), chosen_status,
                             row.get("winner_count",1), row.get("closed_at"),
                             row.get("finished_at"), row.get("draw_started_at"),
-                            row.get("draw_due_at"), row.get("scheduled_close_at"),
-                            row.get("close_reminders_sent"), row.get("close_reminders_sent"),
+                            row.get("draw_due_at"), scheduled_close, reminder_marks or "",
                             giveaway_id,
                         ),
                     )
