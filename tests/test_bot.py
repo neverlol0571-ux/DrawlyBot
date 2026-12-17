@@ -1,0 +1,57 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from drawlybot.bot import DrawlyBot
+from drawlybot.config import Config
+
+
+class ChannelAnnouncementTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.config = Config(
+            bot_token="123456:TEST_TOKEN",
+            developer_id=111,
+            client_id=222,
+            client_username="organizer",
+            database_path=str(Path(self.temp.name) / "drawlybot.sqlite3"),
+            draw_delay_seconds=300,
+            public_results_chat_id="",
+            public_channel_ids=("@drawly_results", "-1001234567890"),
+        )
+        self.bot = DrawlyBot(self.config)
+        self.giveaway_id, self.token = self.bot.db.create_giveaway(
+            "Большой розыгрыш", "Описание акции", 3
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_open_announcement_contains_giveaway_details_and_link(self):
+        queued = self.bot.queue_open_announcement(
+            self.giveaway_id, "Большой розыгрыш", "Описание акции", 3,
+            "https://t.me/DrawlyBot?start=g_test",
+        )
+        self.assertEqual(queued, 2)
+        messages = self.bot.db.pending_channel_messages()
+        self.assertEqual(len(messages), 2)
+        self.assertIn("Большой розыгрыш", messages[0]["message"])
+        self.assertIn("Победителей: <b>3</b>", messages[0]["message"])
+        self.assertIn("Описание акции", messages[0]["message"])
+        self.assertIn("https://t.me/DrawlyBot?start=g_test", messages[0]["message"])
+
+    def test_moscow_schedule_announcement_contains_deadline_and_details(self):
+        self.assertTrue(self.bot.db.set_scheduled_close(
+            self.giveaway_id, "2026-12-20 16:30:00"
+        ))
+        queued = self.bot.queue_schedule_announcement(
+            self.giveaway_id, "2026-12-20 16:30:00"
+        )
+        self.assertEqual(queued, 2)
+        messages = self.bot.db.pending_channel_messages()
+        self.assertEqual(len(messages), 2)
+        self.assertIn("20.12.2026 в 19:30", messages[0]["message"])
+        self.assertIn("Описание акции", messages[0]["message"])
+
+if __name__ == "__main__":
+    unittest.main()
