@@ -51,6 +51,7 @@ class ChannelAnnouncementTests(unittest.TestCase):
         messages = self.bot.db.pending_channel_messages()
         self.assertEqual(len(messages), 2)
         self.assertIn("20.12.2026 в 19:30", messages[0]["message"])
+        self.assertIn("До закрытия осталось", messages[0]["message"])
         self.assertIn("Описание акции", messages[0]["message"])
 
 if __name__ == "__main__":
