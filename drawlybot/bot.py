@@ -213,21 +213,18 @@ class DrawlyBot:
                         pass
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
-            rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in selected])
-            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\n" + "\n".join(
-                f"Место {r['place']}: участник <b>№{r['entry_number']}</b>" for r in rows)
+            announcement = f"🏆 <b>Итоги розыгрыша: {html.escape(giveaway['title'])}</b>\\n" + "\\n".join(
+                f"Место {place}: участник <b>№{participant['entry_number']}</b>"
+                for place, participant in enumerate(selected, 1))
             public_chat = self.config.public_results_chat_id
-            public_sent = False
-            if public_chat:
-                try:
-                    self.bot.send_message(public_chat, announcement)
-                    public_sent = True
-                except Exception as publish_exc:
-                    self.db.log(0, "public_announcement_error",
-                                str(giveaway_id) + ": " + type(publish_exc).__name__)
+            rows = self.db.finish_with_winners(
+                giveaway_id, [p["id"] for p in selected],
+                public_chat_id=public_chat or None,
+                public_message=announcement if public_chat else None,
+            )
             admin_notice = announcement
-            if not public_sent:
-                admin_notice += "\n\n⚠️ Публичный канал не настроен или публикация не удалась. Укажи PUBLIC_RESULTS_CHAT_ID."
+            if not public_chat:
+                admin_notice += "\\n\\n⚠️ Публичный канал не настроен. Укажи PUBLIC_RESULTS_CHAT_ID."
             for admin_id in self.config.admin_ids:
                 try:
                     self.bot.send_message(admin_id, admin_notice)
@@ -311,6 +308,19 @@ class DrawlyBot:
             time.sleep(0.05 if delivered else 0.1)
         self.bot.send_message(message.chat.id, f"Рассылка завершена. Отправлено: {sent}; ошибок: {failed}.")
 
+    def _publish_pending_announcements(self):
+        for item in self.db.pending_public_announcements():
+            try:
+                self.bot.send_message(item["chat_id"], item["message"])
+            except Exception as exc:
+                error = type(exc).__name__ + ": " + str(exc)
+                self.db.retry_public_announcement(item["id"], error)
+                self.db.log(0, "public_announcement_retry",
+                            f"{item['giveaway_id']}:{type(exc).__name__}")
+            else:
+                self.db.mark_public_announcement_sent(item["id"])
+                self.db.log(0, "public_announcement_sent", str(item["giveaway_id"]))
+
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
             try:
@@ -318,6 +328,7 @@ class DrawlyBot:
                     if self._stop_event.is_set():
                         break
                     self._complete_draw(giveaway)
+                self._publish_pending_announcements()
                 self._stop_event.wait(2)
             except Exception as exc:
                 self.db.log(0, "scheduler_error", type(exc).__name__ + ": " + str(exc))
