@@ -198,9 +198,21 @@ class DrawlyBot:
             rows = self.db.finish_with_winners(giveaway_id, [p["id"] for p in selected])
             announcement = "🏆 <b>Итоги розыгрыша!</b>\n" + "\n".join(
                 f"Место {r['place']}: участник <b>№{r['entry_number']}</b>" for r in rows)
+            public_chat = self.config.public_results_chat_id
+            public_sent = False
+            if public_chat:
+                try:
+                    self.bot.send_message(public_chat, announcement)
+                    public_sent = True
+                except Exception as publish_exc:
+                    self.db.log(0, "public_announcement_error",
+                                str(giveaway_id) + ": " + type(publish_exc).__name__)
+            admin_notice = announcement
+            if not public_sent:
+                admin_notice += "\n\n⚠️ Публичный канал не настроен или публикация не удалась. Укажи PUBLIC_RESULTS_CHAT_ID."
             for admin_id in self.config.admin_ids:
                 try:
-                    self.bot.send_message(admin_id, announcement)
+                    self.bot.send_message(admin_id, admin_notice)
                 except Exception:
                     pass
             contact = self.contact_url()
