@@ -105,7 +105,6 @@ jobs:
           echo "Application ID: $(grep -o 'applicationId = "[^"]*"' android/app/build.gradle.kts | head -n1)"
           sha256sum "$APK"
       - name: Prepare persistent release keystore
-        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -116,7 +115,6 @@ jobs:
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
           DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
       - name: Assemble signed release APK
-        if: always()
         env:
           DRAWLYBOT_KEYSTORE_PATH: ${{ runner.temp }}/drawlybot-release.jks
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
@@ -125,7 +123,6 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
         working-directory: android
       - name: Verify signed release APK
-        if: always()
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
@@ -133,7 +130,6 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
       - name: Upload signed release APK
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: DrawlyBot-release
@@ -141,7 +137,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload Android build log
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-build-log
