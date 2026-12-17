@@ -87,8 +87,13 @@ class DrawlyBot:
         @self.bot.message_handler(commands=["new"])
         def new_giveaway(message):
             if self._admin_only(message):
-                prompt = self.bot.reply_to(message, "Отправь название нового розыгрыша.")
+                prompt = self.bot.reply_to(message, "Шаг 1/3. Отправь название нового розыгрыша. Для отмены — /cancel.")
                 self.bot.register_next_step_handler(prompt, self._create_from_title)
+
+        @self.bot.message_handler(commands=["cancel"])
+        def cancel_command(message):
+            if self._admin_only(message):
+                self.bot.reply_to(message, "Если создание розыгрыша было начато, оно отменено. Новых записей не создано.")
 
         @self.bot.message_handler(commands=["list"])
         def list_giveaways(message):
@@ -144,7 +149,7 @@ class DrawlyBot:
         @self.bot.message_handler(func=lambda m: m.text == "➕ Создать розыгрыш")
         def create_button(message):
             if self._admin_only(message):
-                prompt = self.bot.reply_to(message, "Напиши название розыгрыша.")
+                prompt = self.bot.reply_to(message, "Шаг 1/3. Напиши название розыгрыша. Для отмены — /cancel.")
                 self.bot.register_next_step_handler(prompt, self._create_from_title)
 
         @self.bot.message_handler(func=lambda m: m.text == "📚 Мои розыгрыши")
@@ -224,15 +229,66 @@ class DrawlyBot:
         if not self.is_admin(message.from_user.id):
             return
         title = (message.text or "").strip()
-        if not title or title.startswith("/"):
-            self.bot.reply_to(message, "Название не должно быть пустым. Создание отменено.")
+        if title.lower() == "/cancel":
+            self.bot.reply_to(message, "Создание розыгрыша отменено.")
             return
-        giveaway_id, token = self.db.create_giveaway(title)
+        if not title or title.startswith("/") or len(title) > 120:
+            self.bot.reply_to(message, "Название должно содержать от 1 до 120 символов. Создание отменено.")
+            return
+        prompt = self.bot.reply_to(
+            message,
+            "Шаг 2/3. Сколько победителей выбрать? От 1 до 100."
+        )
+        self.bot.register_next_step_handler(prompt, self._create_from_winner_count, title)
+
+    def _create_from_winner_count(self, message, title):
+        if not self.is_admin(message.from_user.id):
+            return
+        value = (message.text or "").strip()
+        if value.lower() == "/cancel":
+            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+            return
+        try:
+            winner_count = int(value)
+            if not 1 <= winner_count <= 100:
+                raise ValueError
+        except ValueError:
+            self.bot.reply_to(message, "Нужно указать целое число от 1 до 100. Создание отменено.")
+            return
+        prompt = self.bot.reply_to(
+            message,
+            "Шаг 3/3. Отправь описание розыгрыша или /skip, чтобы пропустить. Для отмены — /cancel."
+        )
+        self.bot.register_next_step_handler(prompt, self._create_from_description, title, winner_count)
+
+    def _create_from_description(self, message, title, winner_count):
+        if not self.is_admin(message.from_user.id):
+            return
+        description = (message.text or "").strip()
+        if description.lower() == "/cancel":
+            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+            return
+        if description.lower() == "/skip":
+            description = ""
+        elif description.startswith("/") or len(description) > 1000:
+            self.bot.reply_to(message, "Описание должно быть обычным текстом до 1000 символов. Используй /skip или начни заново через /new.")
+            return
+        self._finish_create_giveaway(message, title, winner_count, description)
+
+    def _finish_create_giveaway(self, message, title, winner_count, description):
+        giveaway_id, token = self.db.create_giveaway(
+            title, description=description, winner_count=winner_count
+        )
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
-        self.bot.send_message(message.chat.id,
-            f"✅ Розыгрыш создан!\nНазвание: <b>{html.escape(title[:120])}</b>\n"
-            f"Ссылка: {link}\nID: <code>{giveaway_id}</code>")
+        details = f"Победителей: <b>{winner_count}</b>"
+        if description:
+            details += f"\nОписание: {html.escape(description)}"
+        self.bot.send_message(
+            message.chat.id,
+            f"✅ Розыгрыш создан!\nНазвание: <b>{html.escape(title)}</b>\n"
+            f"{details}\nСсылка: {link}\nID: <code>{giveaway_id}</code>"
+        )
 
     def _close_latest(self, message, giveaway_id=None):
         giveaway = self.db.latest(["open"]) if giveaway_id is None else self.db.get_giveaway_by_id(giveaway_id)
