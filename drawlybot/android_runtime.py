@@ -3,18 +3,21 @@ import json
 import threading
 from .bot import DrawlyBot
 from .config import Config
+from .db import Database
 
 _lock = threading.RLock()
 _instance = None
 _thread = None
 _last_error = None
+_database_path = None
 
 
 def start_bot(token, developer_id, client_id, client_username, public_channel, database_path):
-    global _instance, _thread, _last_error
+    global _instance, _thread, _last_error, _database_path
     with _lock:
         if _thread is not None and _thread.is_alive():
             return "already_running"
+        _database_path = str(database_path)
         config = Config(
             bot_token=str(token), developer_id=int(developer_id), client_id=int(client_id),
             client_username=str(client_username or "").lstrip("@"),
@@ -75,6 +78,12 @@ def runtime_status():
 def runtime_stats_json():
     with _lock:
         instance = _instance
-    if instance is None:
-        return json.dumps({"users": 0, "entries": 0, "giveaways": 0, "open": 0, "active": 0})
-    return json.dumps(instance.db.stats(), ensure_ascii=False)
+        database_path = _database_path
+    try:
+        stats = instance.db.stats() if instance is not None else (
+            Database(database_path).stats() if database_path else
+            {"users": 0, "entries": 0, "giveaways": 0, "open": 0, "active": 0}
+        )
+    except Exception:
+        stats = {"users": 0, "entries": 0, "giveaways": 0, "open": 0, "active": 0}
+    return json.dumps(stats, ensure_ascii=False)
