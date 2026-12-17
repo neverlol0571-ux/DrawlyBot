@@ -15,6 +15,18 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_database_backup_and_restore_preserve_giveaways_and_participants(self):
+        self.db.join(self.gid, 987654, "saved_user", "Saved User")
+        backup = Path(self.tmp.name) / "backup.sqlite3"
+        size = self.db.backup_to(str(backup))
+        self.assertGreater(size, 0)
+        self.db.create_giveaway("Temporary giveaway")
+        self.db.join(self.gid, 987655, "temporary", "Temporary")
+        restored_size = self.db.restore_from(str(backup))
+        self.assertGreater(restored_size, 0)
+        self.assertEqual(len(self.db.list_giveaways(10)), 1)
+        self.assertEqual([p["telegram_id"] for p in self.db.participants(self.gid)], [987654])
+
     def test_create_giveaway_persists_description_and_winner_count(self):
         giveaway_id, token = self.db.create_giveaway(
             "Большой розыгрыш", description="Описание", winner_count=3
