@@ -6,13 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,12 +26,30 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.chaquo.python.Python
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private val notificationPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var selectedFiles by mutableStateOf<List<File>>(emptyList())
+    private var onFilesChanged: ((List<File>) -> Unit)? = null
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val copied = uris.take(10).mapNotNull { uri -> copyToCache(uri) }
+        selectedFiles = copied
+        onFilesChanged?.invoke(copied)
+    }
+
+    private fun copyToCache(uri: Uri): File? = try {
+        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: "attachment"
+        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        val target = File(cacheDir, "broadcast_${System.currentTimeMillis()}_$safeName")
+        contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
+        target
+    } catch (_: Exception) { null }
 
     private fun securePrefs() = EncryptedSharedPreferences.create(
         this, BotService.PREFS,
@@ -38,14 +60,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         val prefs = securePrefs()
         setContent {
-            MaterialTheme {
+            val scheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF7051B5), secondary = androidx.compose.ui.graphics.Color(0xFFFF8A45), background = androidx.compose.ui.graphics.Color(0xFFF8F5FC), surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF))
+            MaterialTheme(colorScheme = scheme) {
                 var token by remember { mutableStateOf(prefs.getString("bot_token", "").orEmpty()) }
                 var developer by remember { mutableStateOf(prefs.getString("developer_id", "").orEmpty()) }
                 var client by remember { mutableStateOf(prefs.getString("client_id", "").orEmpty()) }
@@ -53,87 +74,167 @@ class MainActivity : ComponentActivity() {
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
                 val savedState = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
                 var status by remember { mutableStateOf(savedState.getString("status", "Остановлен") ?: "Остановлен") }
-                var stats by remember {
-                    mutableStateOf(
-                        savedState.getString("stats", null)?.let { raw ->
-                            try {
-                                val data = JSONObject(raw)
-                                "Пользователи: ${data.optInt("users")} · Активны за 7 дней: ${data.optInt("active")} · " +
-                                    "Регистрации: ${data.optInt("entries")} · Розыгрыши: ${data.optInt("giveaways")} · " +
-                                    "Открытые: ${data.optInt("open")}"
-                            } catch (_: Exception) {
-                                "Пользователи: 0 · Активны за 7 дней: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
-                            }
-                        } ?: "Пользователи: 0 · Активны за 7 дней: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
-                    )
+                var stats by remember { mutableStateOf(savedState.getString("stats", "{}") ?: "{}") }
+                var title by remember { mutableStateOf("") }
+                var description by remember { mutableStateOf("") }
+                var winnerCount by remember { mutableStateOf("1") }
+                var broadcastText by remember { mutableStateOf("") }
+                var attachments by remember { mutableStateOf<List<File>>(emptyList()) }
+                var giveaways by remember { mutableStateOf(listOf<JSONObject>()) }
+                var busy by remember { mutableStateOf(false) }
+                var message by remember { mutableStateOf("") }
+
+                fun runtimeCall(method: String, vararg args: Any, done: (String) -> Unit) {
+                    if (!Python.isStarted()) { message = "Сначала запусти бота"; return }
+                    busy = true
+                    Thread({
+                        val result = try {
+                            Python.getInstance().getModule("drawlybot.android_runtime").callAttr(method, *args).toString()
+                        } catch (e: Exception) { "ОШИБКА: ${e.message ?: "неизвестная ошибка"}" }
+                        runOnUiThread { busy = false; done(result) }
+                    }, "DrawlyBotAppAction").start()
                 }
+
+                fun refreshGiveaways() {
+                    runtimeCall("app_giveaways_json") { raw ->
+                        try {
+                            val array = JSONArray(raw)
+                            giveaways = (0 until array.length()).map { array.getJSONObject(it) }
+                        } catch (_: Exception) { message = raw }
+                    }
+                }
+
                 DisposableEffect(Unit) {
                     val receiver = object : BroadcastReceiver() {
                         override fun onReceive(context: Context?, intent: Intent?) {
                             if (intent?.action != BotService.ACTION_STATUS) return
                             status = intent.getStringExtra("status") ?: status
-                            try {
-                                val data = JSONObject(intent.getStringExtra("stats") ?: "{}")
-                                stats = "Пользователи: ${data.optInt("users")} · Активны за 7 дней: ${data.optInt("active")} · " +
-                                    "Регистрации: ${data.optInt("entries")} · Розыгрыши: ${data.optInt("giveaways")} · " +
-                                    "Открытые: ${data.optInt("open")}"
-                            } catch (_: Exception) { }
+                            stats = intent.getStringExtra("stats") ?: stats
                         }
                     }
-                    ContextCompat.registerReceiver(
-                        this@MainActivity, receiver, IntentFilter(BotService.ACTION_STATUS),
-                        ContextCompat.RECEIVER_NOT_EXPORTED
-                    )
+                    ContextCompat.registerReceiver(this@MainActivity, receiver, IntentFilter(BotService.ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
                     onDispose { unregisterReceiver(receiver) }
                 }
-                Surface(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("DrawlyBot", style = MaterialTheme.typography.headlineLarge)
-                        Text("Управление Telegram-розыгрышами")
-                        OutlinedTextField(token, { token = it }, label = { Text("Токен Telegram-бота") },
-                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(developer, { developer = it.filter(Char::isDigit) },
-                            label = { Text("Telegram ID разработчика") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(client, { client = it.filter(Char::isDigit) },
-                            label = { Text("Telegram ID заказчика") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(username, { username = it.removePrefix("@") },
-                            label = { Text("Username заказчика (необязательно)") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(channel, { channel = it },
-                            label = { Text("Канал итогов (необязательно)") }, modifier = Modifier.fillMaxWidth())
-                        Text("Статус: $status", style = MaterialTheme.typography.titleMedium)
-                        Text(stats, style = MaterialTheme.typography.bodyMedium)
-                        Button(modifier = Modifier.fillMaxWidth(), onClick = {
-                            val developerNumeric = developer.toLongOrNull()
-                            val clientNumeric = client.toLongOrNull()
-                            if (token.isBlank() || developerNumeric == null || clientNumeric == null ||
-                                developerNumeric <= 0L || clientNumeric <= 0L ||
-                                developerNumeric == clientNumeric
-                            ) {
-                                status = "Проверь токен и два разных Telegram ID"
-                            } else {
-                                prefs.edit().putString("bot_token", token.trim())
-                                    .putString("developer_id", developerNumeric.toString())
-                                    .putString("client_id", clientNumeric.toString())
-                                    .putString("client_username", username.trim().removePrefix("@"))
-                                    .putString("public_channel", channel.trim()).apply()
-                                ContextCompat.startForegroundService(
-                                    this@MainActivity,
-                                    Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START)
-                                )
-                                status = "Команда запуска отправлена"
+                        Text("Центр управления розыгрышами", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Состояние системы", style = MaterialTheme.typography.titleLarge)
+                                Text(if (status == "running") "● Бот работает" else "● $status", style = MaterialTheme.typography.titleMedium)
+                                val metrics = try { JSONObject(stats) } catch (_: Exception) { JSONObject() }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Metric("Пользователи", metrics.optInt("users"))
+                                    Metric("Розыгрыши", metrics.optInt("giveaways"))
+                                    Metric("Регистрации", metrics.optInt("entries"))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        val d = developer.toLongOrNull(); val c = client.toLongOrNull()
+                                        if (token.isBlank() || d == null || c == null || d <= 0 || c <= 0 || d == c) {
+                                            message = "Проверь токен и два разных числовых Telegram ID"
+                                        } else {
+                                            prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).apply()
+                                            ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START))
+                                            status = "Подключаем Telegram…"
+                                        }
+                                    }, modifier = Modifier.weight(1f)) { Text("Запустить") }
+                                    OutlinedButton(onClick = {
+                                        startService(Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_STOP))
+                                        status = "Остановка…"
+                                    }, modifier = Modifier.weight(1f)) { Text("Остановить") }
+                                }
                             }
-                        }) { Text("Запустить бота") }
-                        OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                            startService(Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_STOP))
-                            status = "Команда остановки отправлена"
-                        }) { Text("Остановить бота") }
-                        Text("Токен хранится в зашифрованном хранилище. Android должен разрешать фоновую работу DrawlyBot.",
-                            style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("➕ Создать розыгрыш", style = MaterialTheme.typography.titleLarge)
+                                OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(description, { description = it }, label = { Text("Описание") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                OutlinedTextField(winnerCount, { winnerCount = it.filter(Char::isDigit).take(3) }, label = { Text("Количество победителей (1–100)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Button(enabled = !busy, onClick = {
+                                    runtimeCall("app_create_giveaway", title, winnerCount.toIntOrNull() ?: 0, description) { result ->
+                                        message = result
+                                        if (!result.startsWith("ОШИБКА:")) { title = ""; description = ""; winnerCount = "1"; refreshGiveaways() }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Создать и получить ссылку") }
+                            }
+                        }
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("📚 Розыгрыши", style = MaterialTheme.typography.titleLarge)
+                                    TextButton(onClick = { refreshGiveaways() }) { Text("Обновить") }
+                                }
+                                if (giveaways.isEmpty()) Text("Нажми «Обновить», чтобы загрузить список.")
+                                giveaways.forEach { item ->
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                        Text("#${item.optInt("id")} · ${item.optString("title")}", style = MaterialTheme.typography.titleMedium)
+                                        Text("Статус: ${item.optString("status")} · участников: ${item.optInt("participants")} · победителей: ${item.optInt("winners")}")
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (item.optString("status") == "open") OutlinedButton(enabled = !busy, onClick = {
+                                                runtimeCall("app_close_giveaway", item.optInt("id")) { message = it; refreshGiveaways() }
+                                            }) { Text("Закрыть набор") }
+                                            if (item.optString("status") == "closed") Button(enabled = !busy, onClick = {
+                                                runtimeCall("app_draw_giveaway", item.optInt("id")) { message = it; refreshGiveaways() }
+                                            }) { Text("Подвести итоги") }
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                        }
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("📢 Рассылка", style = MaterialTheme.typography.titleLarge)
+                                Text("Текст и до 10 вложений. Получатели — пользователи, которые запускали бота.")
+                                OutlinedTextField(broadcastText, { broadcastText = it }, label = { Text("Текст сообщения / подпись к файлам") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                                OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Прикрепить файлы") }
+                                if (attachments.isNotEmpty()) {
+                                    attachments.forEach { file -> Text("📎 ${file.name} · ${file.length() / 1024} КБ") }
+                                    TextButton(onClick = { attachments.forEach { it.delete() }; attachments = emptyList() }) { Text("Очистить вложения") }
+                                }
+                                Button(enabled = !busy && (broadcastText.isNotBlank() || attachments.isNotEmpty()), onClick = {
+                                    val paths = JSONArray().apply { attachments.forEach { put(it.absolutePath) } }.toString()
+                                    runtimeCall("app_broadcast", broadcastText, paths) { result ->
+                                        message = result
+                                        if (!result.startsWith("ОШИБКА:")) { broadcastText = ""; attachments.forEach { it.delete() }; attachments = emptyList() }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Отправка…" else "Отправить рассылку") }
+                            }
+                        }
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("⚙️ Настройки и роли", style = MaterialTheme.typography.titleLarge)
+                                OutlinedTextField(token, { token = it }, label = { Text("Токен Telegram-бота") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(developer, { developer = it.filter(Char::isDigit) }, label = { Text("Telegram ID разработчика") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(client, { client = it.filter(Char::isDigit) }, label = { Text("Telegram ID заказчика") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(username, { username = it.removePrefix("@") }, label = { Text("Username заказчика") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(channel, { channel = it }, label = { Text("Канал итогов (необязательно)") }, modifier = Modifier.fillMaxWidth())
+                                Text("Оба администратора получают одинаковые права управления. Сохрани настройки кнопкой «Запустить».", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodyMedium)
+                        Text("Токен хранится в зашифрованном хранилище Android. Для работы бота разреши фоновую активность приложения.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun Metric(label: String, value: Int) {
+        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(10.dp)) {
+                Text(value.toString(), style = MaterialTheme.typography.headlineSmall)
+                Text(label, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
