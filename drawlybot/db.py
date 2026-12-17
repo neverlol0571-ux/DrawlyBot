@@ -42,9 +42,11 @@ class Database:
         with self.connect() as con:
             con.executescript(SCHEMA)
             cols = {r["name"] for r in con.execute("PRAGMA table_info(giveaways)")}
-            for column in ("draw_started_at", "draw_due_at", "draw_attempts", "draw_next_attempt_at", "draw_last_error"):
+            for column in ("draw_started_at", "draw_due_at", "draw_next_attempt_at", "draw_last_error"):
                 if column not in cols:
                     con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} TEXT")
+            if "draw_attempts" not in cols:
+                con.execute("ALTER TABLE giveaways ADD COLUMN draw_attempts INTEGER NOT NULL DEFAULT 0")
             con.execute("""UPDATE giveaways
                 SET draw_due_at=datetime(COALESCE(draw_started_at,CURRENT_TIMESTAMP), '+300 seconds')
                 WHERE status='drawing' AND draw_due_at IS NULL""")
