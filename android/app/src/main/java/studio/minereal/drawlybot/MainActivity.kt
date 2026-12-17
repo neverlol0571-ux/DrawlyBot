@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,12 +37,61 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val backupExporter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri ->
+        if (uri != null) exportDatabaseBackup(uri)
+    }
+    private val backupImporter = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importDatabaseBackup(uri)
+    }
     private var selectedFiles by mutableStateOf<List<File>>(emptyList())
     private var onFilesChanged: ((List<File>) -> Unit)? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val copied = uris.take(10).mapNotNull { uri -> copyToCache(uri) }
         selectedFiles = copied
         onFilesChanged?.invoke(copied)
+    }
+
+    private fun backupRuntime() = try {
+        if (!Python.isStarted()) Python.start(com.chaquo.python.android.AndroidPlatform(this))
+        Python.getInstance().getModule("drawlybot.android_runtime").also {
+            it.callAttr("configure_database_path", getDatabasePath("drawlybot.sqlite3").absolutePath)
+        }
+    } catch (error: Exception) {
+        throw IllegalStateException(error.message ?: "Не удалось запустить резервное копирование")
+    }
+
+    private fun exportDatabaseBackup(destination: Uri) {
+        Thread({
+            val temp = File(cacheDir, "drawlybot_backup.sqlite3")
+            try {
+                backupRuntime().callAttr("app_backup_to", temp.absolutePath)
+                contentResolver.openOutputStream(destination)?.use { output ->
+                    temp.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                runOnUiThread { Toast.makeText(this, "Резервная копия сохранена", Toast.LENGTH_LONG).show() }
+            } catch (error: Exception) {
+                runOnUiThread { Toast.makeText(this, "Ошибка резервного копирования: ${error.message}", Toast.LENGTH_LONG).show() }
+            } finally {
+                temp.delete()
+            }
+        }, "DrawlyBotBackupExport").start()
+    }
+
+    private fun importDatabaseBackup(source: Uri) {
+        Thread({
+            val temp = File(cacheDir, "drawlybot_restore.sqlite3")
+            try {
+                contentResolver.openInputStream(source)?.use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Не удалось прочитать файл резервной копии")
+                backupRuntime().callAttr("app_restore_from", temp.absolutePath)
+                runOnUiThread { Toast.makeText(this, "Данные восстановлены. Перезапусти бота.", Toast.LENGTH_LONG).show() }
+            } catch (error: Exception) {
+                runOnUiThread { Toast.makeText(this, "Восстановление не выполнено: ${error.message}", Toast.LENGTH_LONG).show() }
+            } finally {
+                temp.delete()
+            }
+        }, "DrawlyBotBackupImport").start()
     }
 
     private fun copyToCache(uri: Uri): File? = try {
@@ -257,6 +307,15 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(username, { username = it.removePrefix("@") }, label = { Text("Username заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(channel, { channel = it }, label = { Text("ID каналов через запятую (бот — администратор)") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(cloudKey, { cloudKey = it.trim() }, label = { Text("Ключ облачной синхронизации (одинаковый на двух телефонах)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        backupExporter.launch("DrawlyBot-backup.sqlite3")
+                                    }, modifier = Modifier.weight(1f)) { Text("Сохранить копию") }
+                                    OutlinedButton(onClick = {
+                                        backupImporter.launch(arrayOf("application/octet-stream", "application/vnd.sqlite3", "*/*"))
+                                    }, modifier = Modifier.weight(1f)) { Text("Восстановить") }
+                                }
+                                Text("Резервная копия содержит базу розыгрышей, участников, результатов и очереди уведомлений. Токен Telegram и ключ облака не экспортируются.", style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(enabled = cloudKey.length >= 32, onClick = {
                                     prefs.edit().putString("cloud_control_key", cloudKey.trim()).apply()
                                     ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_CONNECT_CLOUD))
