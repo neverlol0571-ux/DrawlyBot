@@ -30,7 +30,7 @@ chaquopy {
     }
     defaultConfig {
         version = "3.11"
-        buildPython("python3.11")
+        buildPython("python")
         pip {
             install("pyTelegramBotAPI==4.26.0")
             install("python-dotenv==1.0.1")
