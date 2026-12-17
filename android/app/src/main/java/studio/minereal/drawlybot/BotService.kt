@@ -36,9 +36,10 @@ class BotService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopPythonBot()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopPythonBot {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
             else -> {
@@ -59,6 +60,7 @@ class BotService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var stopRequested = false
     @Volatile private var startupInProgress = false
+    @Volatile private var stopInProgress = false
     private val statusPoll = object : Runnable {
         override fun run() {
             if (!Python.isStarted()) return
@@ -132,15 +134,32 @@ class BotService : Service() {
         }, "DrawlyBotBootstrap").start()
     }
 
-    private fun stopPythonBot() {
+    private fun stopPythonBot(onStopped: (() -> Unit)? = null) {
         stopRequested = true
         handler.removeCallbacks(statusPoll)
-        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra("status", "Остановлен").putExtra("stats", "{}"))
-        try {
-            if (Python.isStarted()) {
-                Python.getInstance().getModule("drawlybot.android_runtime").callAttr("stop_bot")
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra("status", "Остановка…").putExtra("stats", "{}"))
+        synchronized(this) {
+            if (stopInProgress) {
+                if (onStopped != null) handler.post(onStopped)
+                return
             }
-        } catch (_: Exception) { }
+            stopInProgress = true
+        }
+        Thread({
+            try {
+                if (Python.isStarted()) {
+                    Python.getInstance().getModule("drawlybot.android_runtime").callAttr("stop_bot")
+                }
+            } catch (_: Exception) {
+            } finally {
+                synchronized(this) { stopInProgress = false }
+                handler.post {
+                    sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
+                        .putExtra("status", "Остановлен").putExtra("stats", "{}"))
+                    onStopped?.invoke()
+                }
+            }
+        }, "DrawlyBotStop").start()
     }
 
     private fun notification(message: String): Notification =
