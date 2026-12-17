@@ -115,6 +115,9 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
         if _thread is not None and _thread.is_alive():
             return "already_running"
         _database_path = str(database_path)
+        Database(_database_path)
+        _write_safety_backup(_database_path)
+        _start_safety_backup_loop(_database_path)
         config = Config(
             bot_token=str(token), developer_id=int(developer_id), client_id=int(client_id),
             client_username=str(client_username or "").lstrip("@"),
