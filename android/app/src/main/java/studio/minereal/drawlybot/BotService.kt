@@ -80,8 +80,14 @@ class BotService : Service() {
                     return
                 }
             } catch (error: Exception) {
+                val message = "Ошибка статуса: " + (error.message ?: "неизвестно")
                 getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, notification("Ошибка статуса: " + (error.message ?: "неизвестно")))
+                    .notify(NOTIFICATION_ID, notification(message))
+                sendBroadcast(
+                    Intent(ACTION_STATUS).setPackage(packageName)
+                        .putExtra("status", message)
+                        .putExtra("stats", runtimeStatsSnapshot())
+                )
             }
             handler.postDelayed(this, 5000)
         }
@@ -143,7 +149,8 @@ class BotService : Service() {
     private fun stopPythonBot(onStopped: (() -> Unit)? = null) {
         stopRequested = true
         handler.removeCallbacks(statusPoll)
-        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra("status", "Остановка…").putExtra("stats", "{}"))
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
+            .putExtra("status", "Остановка…").putExtra("stats", runtimeStatsSnapshot()))
         synchronized(this) {
             if (stopInProgress) {
                 if (onStopped != null) handler.post { onStopped.invoke() }
@@ -161,7 +168,7 @@ class BotService : Service() {
                 synchronized(this) { stopInProgress = false }
                 handler.post {
                     sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
-                        .putExtra("status", "Остановлен").putExtra("stats", "{}"))
+                        .putExtra("status", "Остановлен").putExtra("stats", runtimeStatsSnapshot()))
                     onStopped?.invoke()
                 }
             }
