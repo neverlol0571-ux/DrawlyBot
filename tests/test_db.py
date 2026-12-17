@@ -52,6 +52,14 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(status, "admin_forbidden")
         self.assertEqual(self.db.participant_count(self.gid), 0)
 
+    def test_legacy_admin_entries_are_removed_from_unfinished_giveaways(self):
+        self.db.join(self.gid, 111, "admin", "Admin")
+        self.db.join(self.gid, 123, "user", "User")
+        removed = self.db.remove_admin_participants({111, 222})
+        self.assertEqual(removed, 1)
+        participants = self.db.participants(self.gid)
+        self.assertEqual([row["telegram_id"] for row in participants], [123])
+
     def test_concurrent_duplicate_joins_keep_one_entry_number(self):
         barrier = threading.Barrier(2)
         results = []
