@@ -21,6 +21,28 @@ def configure_database_path(database_path):
     return _database_path
 
 
+def app_export_cloud_snapshot_json():
+    with _lock:
+        database_path = _database_path
+    if not database_path:
+        raise RuntimeError("Не задан путь к локальной базе")
+    return json.dumps(Database(database_path).export_cloud_snapshot(), ensure_ascii=False)
+
+
+def app_import_cloud_snapshot_json(snapshot_json):
+    with _lock:
+        thread = _thread
+        database_path = _database_path
+    if thread is not None and thread.is_alive():
+        raise RuntimeError("Нельзя синхронизировать локальную базу во время активного Telegram-бота")
+    if not database_path:
+        raise RuntimeError("Не задан путь к локальной базе")
+    return json.dumps(
+        Database(database_path).merge_cloud_snapshot(str(snapshot_json)),
+        ensure_ascii=False,
+    )
+
+
 def app_backup_to(destination_path):
     with _lock:
         database_path = _database_path
