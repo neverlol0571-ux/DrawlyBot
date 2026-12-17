@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS audit_log (
  id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL, action TEXT NOT NULL,
  details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS public_announcement_outbox (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ giveaway_id INTEGER NOT NULL UNIQUE REFERENCES giveaways(id),
+ chat_id TEXT NOT NULL, message TEXT NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_error TEXT, sent_at TEXT
+);
 """
 
 class Database:
@@ -172,7 +180,7 @@ class Database:
             return con.execute("SELECT * FROM participants WHERE giveaway_id=? ORDER BY entry_number",
                                (giveaway_id,)).fetchall()
 
-    def finish_with_winners(self, giveaway_id, selected_ids):
+    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
             current = con.execute("SELECT status,winner_count FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
@@ -190,8 +198,36 @@ class Database:
                             (giveaway_id, participant_id, place))
             con.execute("UPDATE giveaways SET status='finished',finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='drawing'",
                         (giveaway_id,))
+            if public_chat_id and public_message:
+                con.execute("""INSERT INTO public_announcement_outbox(giveaway_id,chat_id,message)
+                    VALUES(?,?,?)""", (giveaway_id, str(public_chat_id), public_message))
             return con.execute("""SELECT p.*, w.place FROM winners w JOIN participants p ON p.id=w.participant_id
                 WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,)).fetchall()
+
+    def pending_public_announcements(self):
+        with self.connect() as con:
+            return con.execute("""SELECT * FROM public_announcement_outbox
+                WHERE sent_at IS NULL AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY id""").fetchall()
+
+    def mark_public_announcement_sent(self, announcement_id):
+        with self.connect() as con:
+            cur = con.execute("""UPDATE public_announcement_outbox SET sent_at=CURRENT_TIMESTAMP,
+                last_error=NULL WHERE id=? AND sent_at IS NULL""", (announcement_id,))
+            return cur.rowcount == 1
+
+    def retry_public_announcement(self, announcement_id, error):
+        with self.connect() as con:
+            row = con.execute("""SELECT attempts FROM public_announcement_outbox
+                WHERE id=? AND sent_at IS NULL""", (announcement_id,)).fetchone()
+            if not row:
+                return False
+            attempts = row["attempts"] + 1
+            delay = min(3600, 2 ** min(attempts, 11))
+            cur = con.execute("""UPDATE public_announcement_outbox SET attempts=?,
+                last_error=?, next_attempt_at=datetime('now', '+' || ? || ' seconds')
+                WHERE id=? AND sent_at IS NULL""",
+                (attempts, str(error)[:1000], delay, announcement_id))
+            return cur.rowcount == 1
 
     def stats(self):
         with self.connect() as con:
