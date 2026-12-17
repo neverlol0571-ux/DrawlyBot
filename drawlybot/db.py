@@ -105,6 +105,10 @@ class Database:
         with self.connect() as con:
             return con.execute("SELECT * FROM giveaways WHERE token=?", (token,)).fetchone()
 
+    def get_giveaway_by_id(self, giveaway_id):
+        with self.connect() as con:
+            return con.execute("SELECT * FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
+
     def latest(self, statuses):
         if not statuses:
             return None
