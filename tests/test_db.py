@@ -14,6 +14,16 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_create_giveaway_persists_description_and_winner_count(self):
+        giveaway_id, token = self.db.create_giveaway(
+            "Большой розыгрыш", description="Описание", winner_count=3
+        )
+        row = self.db.get_giveaway_by_id(giveaway_id)
+        self.assertEqual(row["title"], "Большой розыгрыш")
+        self.assertEqual(row["description"], "Описание")
+        self.assertEqual(row["winner_count"], 3)
+        self.assertEqual(row["status"], "open")
+
     def test_link_token_resolves(self):
         giveaway = self.db.get_giveaway_by_token(self.token)
         self.assertEqual(giveaway["id"], self.gid)
