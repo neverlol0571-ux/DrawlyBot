@@ -1,6 +1,8 @@
 """Android entrypoint for the embedded Chaquopy runtime."""
 import json
 import threading
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from .bot import DrawlyBot
 from .config import Config
 from .db import Database
@@ -22,7 +24,8 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
             bot_token=str(token), developer_id=int(developer_id), client_id=int(client_id),
             client_username=str(client_username or "").lstrip("@"),
             database_path=str(database_path), draw_delay_seconds=300,
-            public_results_chat_id=str(public_channel or "").strip(),
+            public_results_chat_id=(str(public_channel or "").split(",")[0].strip()),
+            public_channel_ids=tuple(dict.fromkeys(v.strip() for v in str(public_channel or "").split(",") if v.strip())),
         )
         if config.developer_id <= 0 or config.client_id <= 0 or config.developer_id == config.client_id:
             raise ValueError("Нужны два разных корректных Telegram ID")
@@ -122,8 +125,29 @@ def app_giveaways_json():
     rows = db.list_giveaways(30)
     return json.dumps([{
         "id": row["id"], "title": row["title"], "status": row["status"],
-        "participants": row["participant_count"], "winners": row["winner_count"]
+        "participants": row["participant_count"], "winners": row["winner_count"],
+        "scheduled_close_at": row["scheduled_close_at"] or ""
     } for row in rows], ensure_ascii=False)
+
+
+def app_schedule_close(giveaway_id, moscow_datetime):
+    """Schedule an automatic close using Europe/Moscow local time."""
+    with _lock:
+        instance = _instance
+    if instance is None:
+        raise RuntimeError("Сначала запусти Telegram-бота")
+    try:
+        local_dt = datetime.strptime(str(moscow_datetime).strip(), "%Y-%m-%d %H:%M")
+        local_dt = local_dt.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+    except ValueError as exc:
+        raise ValueError("Формат времени: ГГГГ-ММ-ДД ЧЧ:ММ по Москве") from exc
+    if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+        raise ValueError("Время закрытия должно быть в будущем")
+    utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    if not instance.db.set_scheduled_close(int(giveaway_id), utc_value):
+        raise ValueError("Открытый розыгрыш не найден")
+    instance.db.log(instance.config.developer_id, "schedule_close_android", f"{giveaway_id}:{utc_value}")
+    return "Автозакрытие назначено по Москве: " + str(moscow_datetime)
 
 
 def app_close_giveaway(giveaway_id):
