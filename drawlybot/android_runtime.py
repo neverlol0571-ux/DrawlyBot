@@ -87,3 +87,68 @@ def runtime_stats_json():
     except Exception:
         stats = {"users": 0, "entries": 0, "giveaways": 0, "open": 0, "active": 0}
     return json.dumps(stats, ensure_ascii=False)
+
+
+
+def app_create_giveaway(title, winner_count, description=""):
+    """Create a giveaway from the Android admin dashboard."""
+    with _lock:
+        instance = _instance
+    if instance is None:
+        raise RuntimeError("Сначала запусти Telegram-бота")
+    title = str(title).strip()
+    description = str(description or "").strip()
+    winner_count = int(winner_count)
+    if not title or len(title) > 120:
+        raise ValueError("Название должно содержать от 1 до 120 символов")
+    if not 1 <= winner_count <= 100:
+        raise ValueError("Число победителей должно быть от 1 до 100")
+    if len(description) > 1000:
+        raise ValueError("Описание не должно превышать 1000 символов")
+    giveaway_id, token = instance.db.create_giveaway(title, description, winner_count)
+    username = instance.bot.get_me().username
+    link = f"https://t.me/{username}?start=g_{token}"
+    instance.db.log(instance.config.developer_id, "create_giveaway_android", str(giveaway_id))
+    return json.dumps({"id": giveaway_id, "title": title, "link": link}, ensure_ascii=False)
+
+
+def app_giveaways_json():
+    with _lock:
+        instance = _instance
+        database_path = _database_path
+    db = instance.db if instance is not None else (Database(database_path) if database_path else None)
+    if db is None:
+        return "[]"
+    rows = db.list_giveaways(30)
+    return json.dumps([{
+        "id": row["id"], "title": row["title"], "status": row["status"],
+        "participants": row["participant_count"], "winners": row["winner_count"]
+    } for row in rows], ensure_ascii=False)
+
+
+def app_close_giveaway(giveaway_id):
+    with _lock:
+        instance = _instance
+    if instance is None:
+        raise RuntimeError("Сначала запусти Telegram-бота")
+    giveaway = instance.db.get_giveaway_by_id(int(giveaway_id))
+    if giveaway is None or giveaway["status"] != "open":
+        raise ValueError("Этот розыгрыш не найден или набор уже закрыт")
+    if not instance.db.close_giveaway(int(giveaway_id)):
+        raise RuntimeError("Не удалось закрыть набор")
+    instance.db.log(instance.config.developer_id, "close_giveaway_android", str(giveaway_id))
+    return "Набор закрыт"
+
+
+def app_draw_giveaway(giveaway_id):
+    with _lock:
+        instance = _instance
+    if instance is None:
+        raise RuntimeError("Сначала запусти Telegram-бота")
+    giveaway = instance.db.get_giveaway_by_id(int(giveaway_id))
+    if giveaway is None or giveaway["status"] != "closed":
+        raise ValueError("Сначала закрой набор")
+    if not instance.db.claim_draw(int(giveaway_id), instance.config.draw_delay_seconds):
+        raise RuntimeError("Не удалось запланировать подведение итогов")
+    instance.db.log(instance.config.developer_id, "draw_started_android", str(giveaway_id))
+    return "Итоги будут подведены через 5 минут"
