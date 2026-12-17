@@ -22,7 +22,7 @@ android {
         applicationId = "studio.minereal.drawlybot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
+        versionCode = maxOf(4, System.getenv("DRAWLYBOT_VERSION_CODE")?.toIntOrNull() ?: 4)
         versionName = "0.3.0"
         ndk {
             // Основная архитектура современных Android-телефонов и x86_64 для эмуляторов.
