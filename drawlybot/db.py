@@ -384,6 +384,23 @@ class Database:
             )
             return cur.rowcount == 1
 
+    def cancel_scheduled_close(self, giveaway_id):
+        """Cancel an open giveaway deadline and discard unsent notices for that deadline."""
+        with self.connect() as con:
+            cur = con.execute(
+                """UPDATE giveaways SET scheduled_close_at=NULL, close_reminders_sent=''
+                   WHERE id=? AND status='open' AND scheduled_close_at IS NOT NULL""",
+                (giveaway_id,),
+            )
+            if cur.rowcount != 1:
+                return False
+            con.execute(
+                """DELETE FROM channel_message_outbox
+                   WHERE giveaway_id=? AND event_key LIKE 'schedule_%' AND sent_at IS NULL""",
+                (giveaway_id,),
+            )
+            return True
+
     def scheduled_open_giveaways(self):
         with self.connect() as con:
             return con.execute(
