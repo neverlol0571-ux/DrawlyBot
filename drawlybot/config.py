@@ -13,6 +13,7 @@ class Config:
     database_path: str
     draw_delay_seconds: int
     public_results_chat_id: str = ""
+    public_channel_ids: tuple = ()
 
     @classmethod
     def from_env(cls):
@@ -27,7 +28,8 @@ class Config:
                    os.getenv("CLIENT_USERNAME", "").lstrip("@"),
                    os.getenv("DATABASE_PATH", "drawlybot.sqlite3"),
                    max(0, int(os.getenv("DRAW_DELAY_SECONDS", "300"))),
-                   os.getenv("PUBLIC_RESULTS_CHAT_ID", "").strip())
+                   os.getenv("PUBLIC_RESULTS_CHAT_ID", "").strip(),
+                   tuple(dict.fromkeys(value.strip() for value in os.getenv("PUBLIC_CHANNEL_IDS", "").split(",") if value.strip())))
 
     @property
     def admin_ids(self):
