@@ -22,9 +22,9 @@ permissions:
 
 env:
   DRAWLYBOT_KEYSTORE_BASE64: ${{ secrets.DRAWLYBOT_KEYSTORE_BASE64 }}
-  DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
-  DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
-  DRAWLYBOT_KEY_PASSWORD: ${{ env.DRAWLYBOT_KEY_PASSWORD }}
+  DRAWLYBOT_STORE_PASSWORD: ${{ secrets.DRAWLYBOT_STORE_PASSWORD }}
+  DRAWLYBOT_KEY_ALIAS: ${{ secrets.DRAWLYBOT_KEY_ALIAS }}
+  DRAWLYBOT_KEY_PASSWORD: ${{ secrets.DRAWLYBOT_KEY_PASSWORD }}
 
 concurrency:
   group: drawlybot-android-${{ github.ref }}
@@ -83,9 +83,9 @@ jobs:
         if: ${{ env.DRAWLYBOT_KEYSTORE_BASE64 != '' && env.DRAWLYBOT_STORE_PASSWORD != '' && env.DRAWLYBOT_KEY_ALIAS != '' && env.DRAWLYBOT_KEY_PASSWORD != '' }}
         env:
           DRAWLYBOT_KEYSTORE_PATH: ${{ runner.temp }}/drawlybot-release.jks
-          DRAWLYBOT_STORE_PASSWORD: ${{ secrets.DRAWLYBOT_STORE_PASSWORD }}
-          DRAWLYBOT_KEY_ALIAS: ${{ secrets.DRAWLYBOT_KEY_ALIAS }}
-          DRAWLYBOT_KEY_PASSWORD: ${{ secrets.DRAWLYBOT_KEY_PASSWORD }}
+          DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
+          DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
+          DRAWLYBOT_KEY_PASSWORD: ${{ env.DRAWLYBOT_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
         working-directory: android
       - name: Upload signed release APK
