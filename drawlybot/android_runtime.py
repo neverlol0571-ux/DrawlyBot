@@ -22,13 +22,14 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
         )
         if config.developer_id <= 0 or config.client_id <= 0 or config.developer_id == config.client_id:
             raise ValueError("Нужны два разных корректных Telegram ID")
-        _instance = DrawlyBot(config)
+        instance = DrawlyBot(config)
+        _instance = instance
         _last_error = None
 
         def run():
             global _last_error
             try:
-                _instance.run()
+                instance.run()
             except Exception as exc:
                 _last_error = f"{type(exc).__name__}: {exc}"
 
