@@ -174,6 +174,17 @@ class DatabaseTests(unittest.TestCase):
         self.assertFalse(self.db.mark_close_reminder_sent(self.gid, 60))
         self.assertTrue(self.db.mark_close_reminder_sent(self.gid, 10))
 
+    def test_cancel_scheduled_close_removes_unsent_schedule_notices(self):
+        self.assertTrue(self.db.set_scheduled_close(self.gid, "2026-12-20 16:30:00"))
+        self.assertTrue(self.db.enqueue_channel_message(
+            self.gid, "@public", "schedule_20261220_163000", "Old schedule"
+        ))
+        self.assertEqual(len(self.db.pending_channel_messages()), 1)
+        self.assertTrue(self.db.cancel_scheduled_close(self.gid))
+        self.assertIsNone(self.db.get_giveaway_by_id(self.gid)["scheduled_close_at"])
+        self.assertEqual(len(self.db.pending_channel_messages()), 0)
+        self.assertFalse(self.db.cancel_scheduled_close(self.gid))
+
     def test_closed_giveaway_rejects_registration(self):
         self.assertTrue(self.db.close_giveaway(self.gid))
         self.assertEqual(self.db.join(self.gid, 999, "x", "X"), (None, "closed"))
