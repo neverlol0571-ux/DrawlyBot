@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 var winnerCount by remember { mutableStateOf("1") }
                 var broadcastText by remember { mutableStateOf("") }
                 var attachments by remember { mutableStateOf<List<File>>(emptyList()) }
+                onFilesChanged = { attachments = it }
                 var giveaways by remember { mutableStateOf(listOf<JSONObject>()) }
                 var busy by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
@@ -231,7 +232,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Metric(label: String, value: Int) {
-        Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+        Card(modifier = Modifier.width(100.dp), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(10.dp)) {
                 Text(value.toString(), style = MaterialTheme.typography.headlineSmall)
                 Text(label, style = MaterialTheme.typography.labelSmall)
