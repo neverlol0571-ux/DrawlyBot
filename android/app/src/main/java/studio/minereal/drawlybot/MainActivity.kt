@@ -58,12 +58,13 @@ class MainActivity : ComponentActivity() {
                         savedState.getString("stats", null)?.let { raw ->
                             try {
                                 val data = JSONObject(raw)
-                                "Пользователи: ${data.optInt("users")} · Регистрации: ${data.optInt("entries")} · " +
-                                    "Розыгрыши: ${data.optInt("giveaways")} · Открытые: ${data.optInt("open")}"
+                                "Пользователи: ${data.optInt("users")} · Активны за 7 дней: ${data.optInt("active")} · " +
+                                    "Регистрации: ${data.optInt("entries")} · Розыгрыши: ${data.optInt("giveaways")} · " +
+                                    "Открытые: ${data.optInt("open")}"
                             } catch (_: Exception) {
-                                "Пользователи: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
+                                "Пользователи: 0 · Активны за 7 дней: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
                             }
-                        } ?: "Пользователи: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
+                        } ?: "Пользователи: 0 · Активны за 7 дней: 0 · Регистрации: 0 · Розыгрыши: 0 · Открытые: 0"
                     )
                 }
                 DisposableEffect(Unit) {
