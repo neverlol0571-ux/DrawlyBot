@@ -293,14 +293,15 @@ class Database:
                             (giveaway_id, participant_id, place))
             con.execute("UPDATE giveaways SET status='finished',finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='drawing'",
                         (giveaway_id,))
-            if public_message:
-                channels = list(dict.fromkeys(
-                    [str(value) for value in (public_chat_ids or []) if str(value).strip()]
-                    + ([str(public_chat_id)] if public_chat_id else [])
-                ))
+            if public_message and public_chat_ids:
+                channels = list(dict.fromkeys(str(value) for value in public_chat_ids if str(value).strip()))
                 con.executemany("""INSERT OR IGNORE INTO channel_announcement_outbox
                     (giveaway_id,chat_id,message) VALUES(?,?,?)""",
                     [(giveaway_id, chat_id, public_message) for chat_id in channels])
+            elif public_message and public_chat_id:
+                # Preserve the original single-channel outbox contract for older callers.
+                con.execute("""INSERT OR IGNORE INTO public_announcement_outbox(giveaway_id,chat_id,message)
+                    VALUES(?,?,?)""", (giveaway_id, str(public_chat_id), public_message))
             if winner_message:
                 con.executemany("""INSERT INTO winner_notification_outbox
                     (giveaway_id,participant_id,telegram_id,message) VALUES(?,?,?,?)""",
