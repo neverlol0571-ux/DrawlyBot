@@ -1,3 +1,4 @@
+<!-- APK build trigger: Android workflow supports push and manual dispatch. -->
 # DrawlyBot Android
 
 Первый Android-контур: Kotlin UI, foreground service и встроенный Python runtime через Chaquopy. Termux не требуется.
