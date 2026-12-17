@@ -4,6 +4,7 @@ import threading
 from .bot import DrawlyBot
 from .config import Config
 from .db import Database
+from .schedule import parse_moscow_deadline, format_moscow_deadline
 
 _lock = threading.RLock()
 _instance = None
@@ -90,7 +91,7 @@ def runtime_stats_json():
 
 
 
-def app_create_giveaway(title, winner_count, description=""):
+def app_create_giveaway(title, winner_count, description="", close_at_msk=""):
     """Create a giveaway from the Android admin dashboard."""
     with _lock:
         instance = _instance
@@ -105,11 +106,19 @@ def app_create_giveaway(title, winner_count, description=""):
         raise ValueError("Число победителей должно быть от 1 до 100")
     if len(description) > 1000:
         raise ValueError("Описание не должно превышать 1000 символов")
-    giveaway_id, token = instance.db.create_giveaway(title, description, winner_count)
+    close_at_utc = parse_moscow_deadline(close_at_msk)
+    giveaway_id, token = instance.db.create_giveaway(title, description, winner_count, close_at_utc)
     username = instance.bot.get_me().username
     link = f"https://t.me/{username}?start=g_{token}"
+    close_text = format_moscow_deadline(close_at_utc) if close_at_utc else "вручную администратором"
+    opening = (f"🎉 <b>ОТКРЫТ РОЗЫГРЫШ</b>\n🎁 <b>{title}</b>\n"
+               f"🏆 Максимум победителей: <b>{winner_count}</b>\n"
+               f"📝 Описание: {description or '—'}\n"
+               f"⏰ Закрытие набора: <b>{close_text}</b>\n"
+               f"🔗 <a href='{link}'>Участвовать</a>")
+    instance.db.queue_channel_notice(giveaway_id, "opened", instance.config.public_channels, opening)
     instance.db.log(instance.config.developer_id, "create_giveaway_android", str(giveaway_id))
-    return json.dumps({"id": giveaway_id, "title": title, "link": link}, ensure_ascii=False)
+    return json.dumps({"id": giveaway_id, "title": title, "link": link, "close_at": close_text}, ensure_ascii=False)
 
 
 def app_giveaways_json():
@@ -122,7 +131,7 @@ def app_giveaways_json():
     rows = db.list_giveaways(30)
     return json.dumps([{
         "id": row["id"], "title": row["title"], "status": row["status"],
-        "participants": row["participant_count"], "winners": row["winner_count"]
+        "participants": row["participant_count"], "winners": row["winner_count"], "close_at": row["close_at_utc"] or ""
     } for row in rows], ensure_ascii=False)
 
 
@@ -136,8 +145,15 @@ def app_close_giveaway(giveaway_id):
         raise ValueError("Этот розыгрыш не найден или набор уже закрыт")
     if not instance.db.close_giveaway(int(giveaway_id)):
         raise RuntimeError("Не удалось закрыть набор")
+    instance.db.claim_draw(int(giveaway_id), 300)
+    title = str(giveaway["title"]).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    count = instance.db.participant_count(int(giveaway_id))
+    instance.db.queue_channel_notice(int(giveaway_id), "closed", instance.config.public_channels,
+        f"🔒 <b>Набор закрыт!</b>\n🎁 {title}\n👥 Участников: {count}")
+    instance.db.queue_channel_notice(int(giveaway_id), "results_in_5", instance.config.public_channels,
+        f"🏆 <b>Итоги через 5 минут!</b>\nРезультаты розыгрыша «{title}» скоро появятся здесь.")
     instance.db.log(instance.config.developer_id, "close_giveaway_android", str(giveaway_id))
-    return "Набор закрыт"
+    return "Набор закрыт. Итоги автоматически через 5 минут."
 
 
 
