@@ -45,7 +45,7 @@ class ChannelAnnouncementTests(unittest.TestCase):
         replies = []
         self.bot.bot.reply_to = lambda *args, **kwargs: replies.append(args[1] if len(args) > 1 else "")
         message = SimpleNamespace(
-            text="1 2026-12-20 19:30",
+            text=f"{self.giveaway_id} 2026-12-20 19:30",
             from_user=SimpleNamespace(id=111),
             chat=SimpleNamespace(id=111),
         )
