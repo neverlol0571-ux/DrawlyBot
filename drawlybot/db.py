@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS giveaways (
  scheduled_close_at TEXT, close_reminders_sent TEXT NOT NULL DEFAULT '',
  participation_mode INTEGER NOT NULL DEFAULT 1,
  required_channels_json TEXT NOT NULL DEFAULT '[]',
+ requirements_json TEXT NOT NULL DEFAULT '{}',
  organizer_id INTEGER, organizer_username TEXT
 );
 CREATE TABLE IF NOT EXISTS participants (
@@ -96,6 +97,7 @@ class Database:
             for column, definition in (
                 ("participation_mode", "INTEGER NOT NULL DEFAULT 1"),
                 ("required_channels_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("requirements_json", "TEXT NOT NULL DEFAULT '{}'"),
                 ("organizer_id", "INTEGER"),
                 ("organizer_username", "TEXT"),
             ):
@@ -333,16 +335,17 @@ class Database:
         with self.connect() as con:
             return con.execute("SELECT telegram_id FROM users WHERE blocked=0 ORDER BY first_seen").fetchall()
 
-    def create_giveaway(self, title, description="", winner_count=1, participation_mode=1, required_channels=(), organizer_id=None, organizer_username=None):
+    def create_giveaway(self, title, description="", winner_count=1, participation_mode=1, required_channels=(), organizer_id=None, organizer_username=None, requirements=None):
         import json
         token = secrets.token_urlsafe(9)
         if participation_mode not in (1, 2):
             raise ValueError("Неизвестный режим участия")
         channels_json = json.dumps(list(required_channels or []), ensure_ascii=False)
+        requirements_json = json.dumps(requirements or {}, ensure_ascii=False)
         with self.connect() as con:
             cur = con.execute(
-                "INSERT INTO giveaways(token,title,description,winner_count,status,participation_mode,required_channels_json,organizer_id,organizer_username) VALUES(?,?,?,?,'open',?,?,?,?)",
-                (token, title[:120], description[:1000], winner_count, participation_mode, channels_json, organizer_id, organizer_username),
+                "INSERT INTO giveaways(token,title,description,winner_count,status,participation_mode,required_channels_json,requirements_json,organizer_id,organizer_username) VALUES(?,?,?,?,'open',?,?,?,?,?)",
+                (token, title[:120], description[:1000], winner_count, participation_mode, channels_json, requirements_json, organizer_id, organizer_username),
             )
             return cur.lastrowid, token
 
