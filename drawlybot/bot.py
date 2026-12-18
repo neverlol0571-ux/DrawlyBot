@@ -130,7 +130,8 @@ class DrawlyBot:
                     intro = f"🎉 Регистрация в розыгрыше <b>{html.escape(giveaway['title'])}</b> успешна!\n"
                     if giveaway["description"]:
                         intro += f"\n{html.escape(giveaway['description'])}\n"
-                    intro += f"\nТвой номер: <b>№{number}</b>."
+                    intro += f"\nТвой номер: <b>№{number}</b>.\n"
+                    intro += f"Если возникнет спорный вопрос: /appeal {giveaway['id']} причина."
                     self.bot.reply_to(message, intro)
                 return
             if self.is_admin(user.id):
@@ -948,7 +949,8 @@ class DrawlyBot:
                 )
             announcement = (
                 f"🏆 <b>ИТОГИ РОЗЫГРЫША</b>\n"
-                f"🎁 <b>{html.escape(giveaway['title'])}</b>\n\n"
+                f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
+                f"🆔 ID розыгрыша: <b>#{giveaway_id}</b>\n\n"
                 + "\n".join(winner_lines)
                 + f"\n\n👥 Участников: <b>{len(participants)}</b>"
             )
