@@ -181,10 +181,11 @@ class DrawlyBot:
                 return
             prompt = self.bot.reply_to(
                 message,
-                "⏰ Отправь ID розыгрыша, дату и время по Москве.\n"
-                "Формат: <code>12 2026-12-20 19:30</code>",
+                "⏰ <b>Настройка автозакрытия</b>\n\n"
+                "Шаг 1 из 4 — отправь <b>ID розыгрыша</b> отдельным сообщением.\n"
+                "Например: <code>12</code>",
             )
-            self.bot.register_next_step_handler(prompt, self._schedule_from_panel)
+            self.bot.register_next_step_handler(prompt, self._schedule_read_id)
 
         @self.bot.message_handler(commands=["schedule"])
         def schedule_close_command(message):
@@ -558,30 +559,78 @@ class DrawlyBot:
             ))
         return queued
 
-    def _schedule_from_panel(self, message):
+    def _schedule_read_id(self, message):
         if not self._admin_only(message):
             return
-        parts = (message.text or "").split(maxsplit=2)
-        if len(parts) != 3:
-            self.bot.reply_to(message, "Неверный формат. Пример: <code>12 2026-12-20 19:30</code>")
-            return
         try:
-            giveaway_id = int(parts[0])
-            local_dt = datetime.strptime(parts[1] + " " + parts[2], "%Y-%m-%d %H:%M").replace(
+            giveaway_id = int((message.text or "").strip())
+            if giveaway_id <= 0:
+                raise ValueError
+        except ValueError:
+            prompt = self.bot.reply_to(message, "❌ Нужен положительный ID, например <code>12</code>. Попробуй ещё раз.")
+            self.bot.register_next_step_handler(prompt, self._schedule_read_id)
+            return
+        prompt = self.bot.reply_to(
+            message,
+            "Шаг 2 из 4 — отправь <b>год закрытия</b> четырьмя цифрами.\nНапример: <code>2026</code>",
+        )
+        self.bot.register_next_step_handler(prompt, self._schedule_read_year, giveaway_id)
+
+    def _schedule_read_year(self, message, giveaway_id):
+        if not self._admin_only(message):
+            return
+        year = (message.text or "").strip()
+        if not (year.isdigit() and len(year) == 4):
+            prompt = self.bot.reply_to(message, "❌ Введи год четырьмя цифрами, например <code>2026</code>.")
+            self.bot.register_next_step_handler(prompt, self._schedule_read_year, giveaway_id)
+            return
+        prompt = self.bot.reply_to(
+            message,
+            "Шаг 3 из 4 — отправь <b>число и месяц</b> в формате <code>ДД.ММ</code>.\nНапример: <code>20.12</code>",
+        )
+        self.bot.register_next_step_handler(prompt, self._schedule_read_day_month, giveaway_id, int(year))
+
+    def _schedule_read_day_month(self, message, giveaway_id, year):
+        if not self._admin_only(message):
+            return
+        day_month = (message.text or "").strip()
+        try:
+            datetime.strptime(f"{day_month}.{year}", "%d.%m.%Y")
+        except ValueError:
+            prompt = self.bot.reply_to(message, "❌ Формат должен быть ДД.ММ, например <code>20.12</code>.")
+            self.bot.register_next_step_handler(prompt, self._schedule_read_day_month, giveaway_id, year)
+            return
+        prompt = self.bot.reply_to(
+            message,
+            "Шаг 4 из 4 — отправь <b>время по Москве</b> в формате <code>ЧЧ:ММ</code>.\nНапример: <code>19:30</code>",
+        )
+        self.bot.register_next_step_handler(prompt, self._schedule_finish, giveaway_id, year, day_month)
+
+    def _schedule_finish(self, message, giveaway_id, year, day_month):
+        if not self._admin_only(message):
+            return
+        clock = (message.text or "").strip()
+        try:
+            local_dt = datetime.strptime(f"{day_month}.{year} {clock}", "%d.%m.%Y %H:%M").replace(
                 tzinfo=timezone(timedelta(hours=3))
             )
             if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
                 raise ValueError("deadline must be in the future")
             utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         except (ValueError, TypeError):
-            self.bot.reply_to(message, "Проверь ID и дату. Время должно быть в будущем.")
+            prompt = self.bot.reply_to(message, "❌ Введи время как <code>ЧЧ:ММ</code>, например <code>19:30</code>. Оно должно быть в будущем.")
+            self.bot.register_next_step_handler(prompt, self._schedule_finish, giveaway_id, year, day_month)
             return
         if not self.db.set_scheduled_close(giveaway_id, utc_value):
-            self.bot.reply_to(message, "Открытый розыгрыш не найден.")
+            self.bot.reply_to(message, "❌ Розыгрыш не найден или уже закрыт.")
             return
         self.db.log(message.from_user.id, "schedule_close_panel", f"{giveaway_id}:{utc_value}")
         self.queue_schedule_announcement(giveaway_id, utc_value)
-        self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[1] + " " + parts[2] + "</b>.")
+        self.bot.reply_to(
+            message,
+            f"✅ Автозакрытие розыгрыша <b>#{giveaway_id}</b> назначено на "
+            f"<b>{day_month}.{year} {clock}</b> по Москве.",
+        )
 
     def _finish_create_giveaway(self, message, title, winner_count, description, participation_mode=1, required_channels=None, requirements=None):
         giveaway_id, token = self.db.create_giveaway(
