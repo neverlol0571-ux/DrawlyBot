@@ -43,13 +43,16 @@ class ChannelAnnouncementTests(unittest.TestCase):
 
     def test_admin_menu_can_schedule_close_in_moscow_time(self):
         replies = []
-        self.bot.bot.reply_to = lambda *args, **kwargs: replies.append(args[1] if len(args) > 1 else "")
-        message = SimpleNamespace(
-            text=f"{self.giveaway_id} 2026-12-20 19:30",
+        self.bot.bot.reply_to = lambda *args, **kwargs: replies.append(args[1] if len(args) > 1 else "") or SimpleNamespace()
+        self.bot.bot.register_next_step_handler = lambda *args, **kwargs: None
+        admin = SimpleNamespace(
             from_user=SimpleNamespace(id=111),
             chat=SimpleNamespace(id=111),
         )
-        self.bot._schedule_from_panel(message)
+        self.bot._schedule_read_id(SimpleNamespace(text=str(self.giveaway_id), **admin.__dict__))
+        self.bot._schedule_read_year(SimpleNamespace(text="2026", **admin.__dict__), self.giveaway_id)
+        self.bot._schedule_read_day_month(SimpleNamespace(text="20.12", **admin.__dict__), self.giveaway_id, 2026)
+        self.bot._schedule_finish(SimpleNamespace(text="19:30", **admin.__dict__), self.giveaway_id, 2026, "20.12")
         giveaway = self.bot.db.get_giveaway_by_id(self.giveaway_id)
         self.assertEqual(giveaway["scheduled_close_at"], "2026-12-20 16:30:00")
         self.assertTrue(self.bot.db.pending_channel_messages())
