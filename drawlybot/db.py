@@ -194,10 +194,17 @@ class Database:
                         (g["id"],),
                     ).fetchall()
                 ]
+                reserves = [dict(row) for row in con.execute(\"\"\"SELECT b.reserve_place,b.status,b.selected_at,p.id AS participant_id,p.telegram_id,p.username,p.display_name,p.entry_number
+                    FROM backup_winners b JOIN participants p ON p.id=b.participant_id WHERE b.giveaway_id=? ORDER BY b.reserve_place\"\"\", (g["id"],)).fetchall()]
+                claims = [dict(row) for row in con.execute("SELECT * FROM winner_claims WHERE giveaway_id=? ORDER BY id", (g["id"],)).fetchall()]
+                appeals = [dict(row) for row in con.execute("SELECT * FROM giveaway_appeals WHERE giveaway_id=? ORDER BY id", (g["id"],)).fetchall()]
                 payload = {
                     "giveaway": g,
                     "participants": participants,
                     "winners": winners,
+                    "backup_winners": reserves,
+                    "winner_claims": claims,
+                    "appeals": appeals,
                 }
                 giveaways_out.append({
                     "giveaway_id": str(g["id"]),
@@ -274,6 +281,7 @@ class Database:
                         "draw_due_at", "draw_attempts", "draw_next_attempt_at",
                         "draw_last_error", "scheduled_close_at", "close_reminders_sent",
                         "participation_mode", "required_channels_json", "requirements_json", "organizer_id", "organizer_username",
+                        "confirmation_hours", "participant_snapshot_json", "participant_snapshot_hash", "snapshot_created_at",
                     ]
                     values = [row.get(column) for column in columns]
                     con.execute(
@@ -294,7 +302,8 @@ class Database:
                         finished_at=COALESCE(?,finished_at),
                         draw_started_at=COALESCE(?,draw_started_at),
                         draw_due_at=COALESCE(?,draw_due_at),
-                        scheduled_close_at=?,close_reminders_sent=?,participation_mode=?,required_channels_json=?,requirements_json=?,organizer_id=?,organizer_username=?
+                        scheduled_close_at=?,close_reminders_sent=?,participation_mode=?,required_channels_json=?,requirements_json=?,organizer_id=?,organizer_username=?,
+                        confirmation_hours=?,participant_snapshot_json=COALESCE(?,participant_snapshot_json),participant_snapshot_hash=COALESCE(?,participant_snapshot_hash),snapshot_created_at=COALESCE(?,snapshot_created_at)
                         WHERE id=?""",
                         (
                             row.get("title",""), row.get("description",""), chosen_status,
@@ -302,6 +311,7 @@ class Database:
                             row.get("finished_at"), row.get("draw_started_at"),
                             row.get("draw_due_at"), scheduled_close, reminder_marks or "",
                             row.get("participation_mode", 1), row.get("required_channels_json", "[]"), row.get("requirements_json", "{}"), row.get("organizer_id"), row.get("organizer_username"),
+                            row.get("confirmation_hours", 48), row.get("participant_snapshot_json"), row.get("participant_snapshot_hash"), row.get("snapshot_created_at"),
                             giveaway_id,
                         ),
                     )
@@ -371,6 +381,33 @@ class Database:
                             (giveaway_id,participant_id,place,selected_at) VALUES(?,?,?,?)""",
                             (giveaway_id, participant["id"], int(winner["place"]),
                              winner.get("selected_at") or "CURRENT_TIMESTAMP"))
+
+                for reserve in payload.get("backup_winners") or []:
+                    participant = con.execute("SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=?",
+                                              (giveaway_id, int(reserve["telegram_id"]))).fetchone()
+                    if participant:
+                        con.execute("""INSERT INTO backup_winners(giveaway_id,participant_id,reserve_place,status,selected_at)
+                            VALUES(?,?,?,?,?) ON CONFLICT(giveaway_id,participant_id) DO UPDATE SET
+                            reserve_place=excluded.reserve_place,status=excluded.status""",
+                            (giveaway_id, participant["id"], int(reserve["reserve_place"]),
+                             reserve.get("status", "available"), reserve.get("selected_at") or "CURRENT_TIMESTAMP"))
+                for claim in payload.get("winner_claims") or []:
+                    participant = con.execute("SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=(SELECT telegram_id FROM participants WHERE id=?)",
+                                              (giveaway_id, int(claim.get("participant_id") or 0))).fetchone()
+                    if participant:
+                        con.execute("""INSERT OR IGNORE INTO winner_claims
+                            (giveaway_id,participant_id,deadline_at,reminder_at,reminder_sent_at,status,confirmed_at,created_at)
+                            VALUES(?,?,?,?,?,?,?,?)""",
+                            (giveaway_id, participant["id"], claim["deadline_at"], claim["reminder_at"],
+                             claim.get("reminder_sent_at"), claim.get("status", "pending"),
+                             claim.get("confirmed_at"), claim.get("created_at") or "CURRENT_TIMESTAMP"))
+                for appeal in payload.get("appeals") or []:
+                    con.execute("""INSERT OR IGNORE INTO giveaway_appeals
+                        (id,giveaway_id,telegram_id,reason,status,admin_id,resolution,created_at,resolved_at)
+                        VALUES(?,?,?,?,?,?,?,?,?)""",
+                        (appeal.get("id"), giveaway_id, int(appeal["telegram_id"]), appeal["reason"],
+                         appeal.get("status", "open"), appeal.get("admin_id"), appeal.get("resolution"),
+                         appeal.get("created_at") or "CURRENT_TIMESTAMP", appeal.get("resolved_at")))
         return {"giveaways": merged_giveaways, "participants": merged_participants}
 
     def backup_to(self, destination_path):
@@ -573,15 +610,15 @@ class Database:
             giveaway = con.execute("SELECT status FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
             if not giveaway or giveaway["status"] != "open":
                 return False
-            rows = [dict(row) for row in con.execute(\"\"\"SELECT p.* FROM participants p
+            rows = [dict(row) for row in con.execute("""SELECT p.* FROM participants p
                 LEFT JOIN users u ON u.telegram_id=p.telegram_id
                 WHERE p.giveaway_id=? AND COALESCE(u.banned,0)=0
-                ORDER BY p.entry_number\"\"\", (giveaway_id,)).fetchall()]
+                ORDER BY p.entry_number""", (giveaway_id,)).fetchall()]
             snapshot = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             digest = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
-            cur = con.execute(\"\"\"UPDATE giveaways SET status='closed',closed_at=CURRENT_TIMESTAMP,
+            cur = con.execute("""UPDATE giveaways SET status='closed',closed_at=CURRENT_TIMESTAMP,
                 participant_snapshot_json=?,participant_snapshot_hash=?,snapshot_created_at=CURRENT_TIMESTAMP
-                WHERE id=? AND status='open'\"\"\", (snapshot, digest, giveaway_id))
+                WHERE id=? AND status='open'""", (snapshot, digest, giveaway_id))
             return cur.rowcount == 1
 
     def claim_draw(self, giveaway_id, delay_seconds=300):
@@ -621,6 +658,9 @@ class Database:
             return cur.rowcount == 1
 
     def participant_count(self, giveaway_id):
+        giveaway = self.get_giveaway_by_id(giveaway_id)
+        if giveaway and giveaway["participant_snapshot_json"] is not None:
+            return len(self.participants(giveaway_id))
         with self.connect() as con:
             return con.execute("""SELECT COUNT(*) n FROM participants p
                 LEFT JOIN users u ON u.telegram_id=p.telegram_id
@@ -636,7 +676,7 @@ class Database:
                 f"""DELETE FROM participants
                     WHERE telegram_id IN ({marks})
                     AND giveaway_id IN (
-                        SELECT id FROM giveaways WHERE status IN ('open','closed','drawing')
+                        SELECT id FROM giveaways WHERE status='open'
                     )""",
                 tuple(ids),
             )
@@ -673,9 +713,9 @@ class Database:
             for place, participant_id in enumerate(selected_ids, 1):
                 con.execute("INSERT INTO winners(giveaway_id,participant_id,place) VALUES(?,?,?)",
                             (giveaway_id, participant_id, place))
-                con.execute(\"\"\"INSERT INTO winner_claims
+                con.execute("""INSERT INTO winner_claims
                     (giveaway_id,participant_id,deadline_at,reminder_at)
-                    VALUES(?,?,datetime('now','+' || ? || ' hours'),datetime('now','+' || ? || ' hours'))\"\"\",
+                    VALUES(?,?,datetime('now','+' || ? || ' hours'),datetime('now','+' || ? || ' hours'))""",
                     (giveaway_id, participant_id, hours, max(1, hours // 2)))
             for reserve_place, participant_id in enumerate(reserve_ids, 1):
                 con.execute("INSERT INTO backup_winners(giveaway_id,participant_id,reserve_place) VALUES(?,?,?)",
