@@ -330,7 +330,7 @@ class BotService : Service() {
                             .put("device_id", id)
                             .put("device_name", Build.MODEL ?: "Android")
                             .put("platform", "android")
-                            .put("app_version", "0.3.0")
+                            .put("app_version", "0.3.1")
                             .put("bot_state", if (state == "running") "running" else if (state.startsWith("error")) "error" else "stopped"))
                         val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 60))
                         cloudLeader = claim.optBoolean("claimed", false)
