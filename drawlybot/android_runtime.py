@@ -306,6 +306,54 @@ def app_close_giveaway(giveaway_id):
 
 
 
+def _app_moderate_username(username, banned, channel=""):
+    with _lock:
+        instance = _instance
+    if instance is None:
+        raise RuntimeError("Сначала запусти Telegram-бота")
+    normalized = str(username or "").strip().lstrip("@").casefold()
+    if not normalized or any(ch.isspace() for ch in normalized):
+        raise ValueError("Укажи username, например @example")
+    target = instance.db.find_user_by_username(normalized)
+    if target is None:
+        raise ValueError("Пользователь не найден. Он должен хотя бы один раз открыть бота через /start. Telegram не позволяет найти произвольный ID только по username.")
+    telegram_id = int(target["telegram_id"])
+    if telegram_id in instance.config.admin_ids:
+        raise ValueError("Нельзя заблокировать одного из администраторов")
+    instance.db.set_user_banned(telegram_id, banned)
+    instance.db.log(instance.config.developer_id,
+                    "user_ban_android" if banned else "user_unban_android",
+                    f"{telegram_id}@{normalized}")
+    channels = [str(channel).strip()] if str(channel or "").strip() else list(instance.config.public_channel_ids)
+    results = []
+    for chat_ref in dict.fromkeys(channels):
+        try:
+            chat = instance.bot.get_chat(chat_ref)
+            if banned:
+                instance.bot.ban_chat_member(chat.id, telegram_id)
+                results.append(f"Канал {getattr(chat, 'title', chat_ref)}: бан применён")
+            else:
+                instance.bot.unban_chat_member(chat.id, telegram_id, only_if_banned=True)
+                results.append(f"Канал {getattr(chat, 'title', chat_ref)}: разбан выполнен")
+        except Exception as exc:
+            results.append(f"Канал {chat_ref}: ошибка — {str(exc)[:180]}")
+    state = "заблокирован" if banned else "разблокирован"
+    text = f"@{normalized} ({telegram_id}) {state} в боте."
+    if results:
+        text += "\\n" + "\\n".join(results)
+    elif not channels:
+        text += "\\nКаналы не настроены; выполнено только действие в боте."
+    return text
+
+
+def app_ban_user(username, channel=""):
+    return _app_moderate_username(username, True, channel)
+
+
+def app_unban_user(username, channel=""):
+    return _app_moderate_username(username, False, channel)
+
+
 def app_broadcast(caption, file_paths_json="[]"):
     """Broadcast text and up to ten local files to users who started the bot."""
     import os
