@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     Python.getInstance().getModule("drawlybot.android_runtime").callAttr("runtime_status").toString()
                 } catch (_: Exception) { "stopped" }
             } else "stopped"
-            if (serviceStatus == "Остановлен для восстановления" && runtimeStatus == "stopped") return
+            if (serviceStatus == "Остановлен для восстановления" && runtimeStatus != "running" && runtimeStatus != "stopping") return
             Thread.sleep(400)
         }
         throw IllegalStateException("Не удалось безопасно остановить бота и облачную синхронизацию. База не изменена.")
