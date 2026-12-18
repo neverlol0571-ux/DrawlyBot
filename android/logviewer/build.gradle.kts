@@ -3,7 +3,28 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseSigningReady =
+    !System.getenv("DRAWLYBOT_KEYSTORE_PATH").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_STORE_PASSWORD").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_KEY_ALIAS").isNullOrBlank() &&
+    !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
+
 android {
+    signingConfigs {
+        create("persistentRelease") {
+            if (releaseSigningReady) {
+                storeFile = file(System.getenv("DRAWLYBOT_KEYSTORE_PATH")!!)
+                storePassword = System.getenv("DRAWLYBOT_STORE_PASSWORD")
+                keyAlias = System.getenv("DRAWLYBOT_KEY_ALIAS")
+                keyPassword = System.getenv("DRAWLYBOT_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("persistentRelease")
+        }
+    }
     namespace = "studio.minereal.drawlybot.logviewer"
     compileSdk = 35
     defaultConfig {
