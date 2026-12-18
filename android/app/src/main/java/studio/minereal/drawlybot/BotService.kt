@@ -60,7 +60,6 @@ class BotService : Service() {
                 cloudLeader = false
                 publishStatus(if (Python.isStarted()) "Работает локально · облако отключено" else "Остановлен · локальный режим")
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
             }
             ACTION_CONNECT_CLOUD -> {
                 startForeground(NOTIFICATION_ID, notification("Подключаем облачную синхронизацию…"))
@@ -165,9 +164,9 @@ class BotService : Service() {
                         } else {
                             val display = when {
                                 state == "running" && cloudEnabled() && cloudKey().isNotBlank() && cloudStop.get() -> "Работает · локально, облако отключено"
-                                state == "running" && cloudKey().isNotBlank() && cloudLeader -> "Работает · облачный ведущий"
-                                state == "running" && cloudKey().isNotBlank() -> "Работает · облако подключено"
-                                state == "stopped" && cloudKey().isNotBlank() -> "Облачный режим · бот остановлен"
+                                state == "running" && cloudEnabled() && cloudKey().isNotBlank() && cloudLeader -> "Работает · облачный ведущий"
+                                state == "running" && cloudEnabled() && cloudKey().isNotBlank() -> "Работает · облако подключено"
+                                state == "stopped" && cloudEnabled() && cloudKey().isNotBlank() -> "Облачный режим · бот остановлен"
                                 else -> state
                             }
                             getSystemService(NotificationManager::class.java)
