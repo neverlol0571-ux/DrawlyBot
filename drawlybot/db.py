@@ -103,6 +103,9 @@ class Database:
             ):
                 if column not in cols:
                     con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} {definition}")
+            user_cols = {r["name"] for r in con.execute("PRAGMA table_info(users)")}
+            if "banned" not in user_cols:
+                con.execute("ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0")
             con.execute("""UPDATE giveaways
                 SET draw_due_at=datetime(COALESCE(draw_started_at,CURRENT_TIMESTAMP), '+300 seconds')
                 WHERE status='drawing' AND draw_due_at IS NULL""")
@@ -350,8 +353,29 @@ class Database:
         with self.connect() as con:
             con.execute("""INSERT INTO users(telegram_id,username,display_name) VALUES(?,?,?)
                 ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username,
-                display_name=excluded.display_name,last_seen=CURRENT_TIMESTAMP,blocked=0""",
+                display_name=excluded.display_name,last_seen=CURRENT_TIMESTAMP""",
                 (telegram_id, username, display_name[:120]))
+
+    def find_user_by_username(self, username):
+        normalized = str(username or "").strip().lstrip("@").casefold()
+        if not normalized:
+            return None
+        with self.connect() as con:
+            return con.execute(
+                "SELECT * FROM users WHERE lower(username)=? ORDER BY last_seen DESC LIMIT 1",
+                (normalized,),
+            ).fetchone()
+
+    def set_user_banned(self, telegram_id, banned=True):
+        with self.connect() as con:
+            cur = con.execute("UPDATE users SET banned=? WHERE telegram_id=?",
+                              (1 if banned else 0, int(telegram_id)))
+            return cur.rowcount == 1
+
+    def is_user_banned(self, telegram_id):
+        with self.connect() as con:
+            row = con.execute("SELECT banned FROM users WHERE telegram_id=?", (int(telegram_id),)).fetchone()
+            return bool(row and row["banned"])
 
     def set_user_blocked(self, telegram_id):
         with self.connect() as con:
@@ -408,6 +432,9 @@ class Database:
             return None, "admin_forbidden"
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
+            user = con.execute("SELECT banned FROM users WHERE telegram_id=?", (int(telegram_id),)).fetchone()
+            if user and user["banned"]:
+                return None, "banned"
             g = con.execute("SELECT status FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
             if not g or g["status"] != "open":
                 return None, "closed"
