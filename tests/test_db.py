@@ -53,6 +53,39 @@ class DatabaseTests(unittest.TestCase):
             winners = con.execute("SELECT COUNT(*) n FROM winners WHERE giveaway_id=?", (self.gid,)).fetchone()["n"]
         self.assertEqual(winners, 1)
 
+    def test_cloud_snapshot_resolves_colliding_entry_numbers_without_losing_users(self):
+        self.db.join(self.gid, 1001, "first", "First")
+        snapshot = self.db.export_cloud_snapshot()
+        remote = Database(str(Path(self.tmp.name) / "collision_remote.sqlite3"))
+        remote.merge_cloud_snapshot(snapshot)
+
+        giveaway_payload = snapshot["giveaways"][0]["payload"]
+        first = giveaway_payload["participants"][0]
+        second = dict(first)
+        second.update({
+            "id": None,
+            "telegram_id": 1002,
+            "username": "second",
+            "display_name": "Second",
+            "entry_number": first["entry_number"],
+        })
+        giveaway_payload["participants"].append(second)
+        snapshot["participants"].append({
+            "giveaway_id": str(self.gid),
+            "telegram_id": 1002,
+            "username": "second",
+            "display_name": "Second",
+            "entry_number": first["entry_number"],
+            "created_at": second.get("joined_at"),
+            "payload": second,
+        })
+
+        remote.merge_cloud_snapshot(snapshot)
+        remote.merge_cloud_snapshot(snapshot)
+        participants = remote.participants(self.gid)
+        self.assertEqual({row["telegram_id"] for row in participants}, {1001, 1002})
+        self.assertEqual(sorted(row["entry_number"] for row in participants), [1, 2])
+
     def test_database_backup_and_restore_preserve_giveaways_and_participants(self):
         self.db.join(self.gid, 987654, "saved_user", "Saved User")
         backup = Path(self.tmp.name) / "backup.sqlite3"
