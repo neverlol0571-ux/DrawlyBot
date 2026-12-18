@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "DrawlyBot"
-include(":app", ":logviewer")
+include(":app", ":logviewer", ":developer")
