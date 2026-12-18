@@ -368,7 +368,7 @@ class BotService : Service() {
                             .put("platform", "android")
                             .put("app_version", BuildConfig.VERSION_NAME)
                             .put("bot_state", if (state == "running") "running" else if (state.startsWith("error")) "error" else "stopped"))
-                        val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 60))
+                        val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 30))
                         cloudLeader = claim.optBoolean("claimed", false)
                         if (!cloudLeader && state == "running") {
                             // A device without the lease must never keep polling Telegram.
