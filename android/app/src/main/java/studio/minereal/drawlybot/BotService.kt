@@ -28,6 +28,7 @@ class BotService : Service() {
         const val ACTION_RESTART = "studio.minereal.drawlybot.RESTART"
         const val ACTION_CONNECT_CLOUD = "studio.minereal.drawlybot.CONNECT_CLOUD"
         const val ACTION_DISCONNECT_CLOUD = "studio.minereal.drawlybot.DISCONNECT_CLOUD"
+        const val ACTION_PREPARE_RESTORE = "studio.minereal.drawlybot.PREPARE_RESTORE"
         const val PREFS = "drawlybot_secure"
         private const val CHANNEL_ID = "drawlybot_runtime"
         private const val NOTIFICATION_ID = 41
@@ -60,6 +61,28 @@ class BotService : Service() {
                 cloudLeader = false
                 publishStatus(if (Python.isStarted()) "Работает локально · облако отключено" else "Остановлен · локальный режим")
                 stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+            ACTION_PREPARE_RESTORE -> {
+                startForeground(NOTIFICATION_ID, notification("Останавливаем бота перед восстановлением…"))
+                cloudStop.set(true)
+                stopPythonBot {
+                    Thread({
+                        try { cloudThread?.join(12_000L) } catch (_: InterruptedException) { }
+                        try {
+                            if (key.isNotBlank()) {
+                                CloudControlClient(key).call("release", JSONObject().put("device_id", deviceId()))
+                            }
+                        } catch (error: Exception) {
+                            DrawlyLogStore.append(this, "Не удалось освободить облачную аренду перед восстановлением: ${error.message}")
+                        }
+                        cloudLeader = false
+                        handler.post {
+                            publishStatus("Остановлен для восстановления")
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf(startId)
+                        }
+                    }, "DrawlyBotPrepareRestore").start()
+                }
             }
             ACTION_CONNECT_CLOUD -> {
                 startForeground(NOTIFICATION_ID, notification("Подключаем облачную синхронизацию…"))
@@ -341,7 +364,7 @@ class BotService : Service() {
                             .put("device_id", id)
                             .put("device_name", Build.MODEL ?: "Android")
                             .put("platform", "android")
-                            .put("app_version", "0.3.1")
+                            .put("app_version", BuildConfig.VERSION_NAME)
                             .put("bot_state", if (state == "running") "running" else if (state.startsWith("error")) "error" else "stopped"))
                         val claim = client.call("claim", JSONObject().put("device_id", id).put("lease_seconds", 60))
                         cloudLeader = claim.optBoolean("claimed", false)
@@ -434,10 +457,11 @@ class BotService : Service() {
                         }
                         consecutiveFailures += 1
                         publishStatus("Облако: ошибка связи ($detail)")
-                        // For transient network failures, stop before lease expiry to avoid two Telegram pollers.
-                        if (consecutiveFailures >= 3 && Python.isStarted()) {
-                            awaitStopPythonBot()
+                        // Keep the local bot alive during temporary cloud outages. When the connection
+                        // returns, the lease claim decides whether this device may continue polling.
+                        if (consecutiveFailures >= 3) {
                             cloudLeader = false
+                            publishStatus("Облако временно недоступно · бот продолжает локальную работу; повторяем подключение")
                         }
                     }
                     try { Thread.sleep(5000) } catch (_: InterruptedException) { break }
