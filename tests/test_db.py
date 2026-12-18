@@ -116,6 +116,30 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(entries[2002], 2)
         self.assertEqual(entries[2003], 4)
 
+    def test_user_ban_is_persistent_and_blocks_giveaway_entry(self):
+        self.db.remember_user(555001, "target_user", "Target User")
+        self.assertTrue(self.db.set_user_banned(555001, True))
+        self.db.remember_user(555001, "target_user", "Target User Updated")
+        self.assertTrue(self.db.is_user_banned(555001))
+        number, status = self.db.join(self.gid, 555001, "target_user", "Target User")
+        self.assertIsNone(number)
+        self.assertEqual(status, "banned")
+        self.assertTrue(self.db.set_user_banned(555001, False))
+        self.assertFalse(self.db.is_user_banned(555001))
+        number, status = self.db.join(self.gid, 555001, "target_user", "Target User")
+        self.assertEqual(status, "joined")
+        self.assertEqual(number, 1)
+
+    def test_user_bans_sync_between_devices(self):
+        self.db.remember_user(555002, "sync_target", "Sync Target")
+        self.db.set_user_banned(555002, True)
+        remote = Database(str(Path(self.tmp.name) / "ban_remote.sqlite3"))
+        remote.merge_cloud_snapshot(self.db.export_cloud_snapshot())
+        self.assertTrue(remote.is_user_banned(555002))
+        remote.set_user_banned(555002, False)
+        self.db.merge_cloud_snapshot(remote.export_cloud_snapshot())
+        self.assertFalse(self.db.is_user_banned(555002))
+
     def test_database_backup_and_restore_preserve_giveaways_and_participants(self):
         self.db.join(self.gid, 987654, "saved_user", "Saved User")
         backup = Path(self.tmp.name) / "backup.sqlite3"
