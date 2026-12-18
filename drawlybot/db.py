@@ -129,7 +129,11 @@ class Database:
         """Export giveaway state for the authenticated single-leader cloud sync."""
         giveaways_out = []
         participants_out = []
+        users_out = []
         with self.connect() as con:
+            users_out = [dict(row) for row in con.execute(
+                "SELECT telegram_id,username,display_name,first_seen,last_seen,blocked,banned FROM users ORDER BY telegram_id"
+            ).fetchall()]
             giveaways = con.execute("SELECT * FROM giveaways ORDER BY id").fetchall()
             for giveaway in giveaways:
                 g = dict(giveaway)
@@ -176,7 +180,7 @@ class Database:
                         "created_at": participant["joined_at"],
                         "payload": participant,
                     })
-        return {"giveaways": giveaways_out, "participants": participants_out}
+        return {"giveaways": giveaways_out, "participants": participants_out, "users": users_out}
 
     def merge_cloud_snapshot(self, snapshot):
         """Merge cloud giveaway state into this device without deleting local records."""
@@ -187,13 +191,31 @@ class Database:
             raise ValueError("Некорректный облачный снимок")
         giveaways = snapshot.get("giveaways") or []
         participants = snapshot.get("participants") or []
-        if not isinstance(giveaways, list) or not isinstance(participants, list):
+        users = snapshot.get("users") or []
+        if not isinstance(giveaways, list) or not isinstance(participants, list) or not isinstance(users, list):
             raise ValueError("Некорректный формат облачного снимка")
         merged_giveaways = 0
         merged_participants = 0
         status_rank = {"open": 0, "closed": 1, "drawing": 2, "finished": 3}
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
+            for user in users:
+                telegram_id = int(user.get("telegram_id") or 0)
+                if telegram_id <= 0:
+                    continue
+                con.execute("""INSERT INTO users
+                    (telegram_id,username,display_name,first_seen,last_seen,blocked,banned)
+                    VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(telegram_id) DO UPDATE SET
+                    username=excluded.username,
+                    display_name=excluded.display_name,
+                    last_seen=CASE WHEN excluded.last_seen>users.last_seen THEN excluded.last_seen ELSE users.last_seen END,
+                    blocked=excluded.blocked,
+                    banned=excluded.banned""",
+                    (telegram_id, user.get("username"), user.get("display_name") or str(telegram_id),
+                     user.get("first_seen") or "CURRENT_TIMESTAMP",
+                     user.get("last_seen") or "CURRENT_TIMESTAMP",
+                     int(bool(user.get("blocked", 0))), int(bool(user.get("banned", 0)))))
             for item in giveaways:
                 payload = item.get("payload") or {}
                 row = payload.get("giveaway") or {}
