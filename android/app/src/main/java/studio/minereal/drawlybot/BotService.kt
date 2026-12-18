@@ -40,6 +40,7 @@ class BotService : Service() {
     @Volatile private var stopRequested = false
     @Volatile private var startupInProgress = false
     @Volatile private var stopInProgress = false
+    @Volatile private var preparingRestore = false
     @Volatile private var cloudThread: Thread? = null
     @Volatile private var cloudLeader = false
 
@@ -63,6 +64,7 @@ class BotService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             }
             ACTION_PREPARE_RESTORE -> {
+                preparingRestore = true
                 startForeground(NOTIFICATION_ID, notification("Останавливаем бота перед восстановлением…"))
                 cloudStop.set(true)
                 stopPythonBot {
@@ -495,7 +497,9 @@ class BotService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(statusPoll)
         cloudStop.set(true)
-        stopPythonBot()
+        // The restore action has already stopped Python and released the lease.
+        // Do not launch a second asynchronous stop that could overwrite its completion status.
+        if (!preparingRestore) stopPythonBot()
         super.onDestroy()
     }
 
