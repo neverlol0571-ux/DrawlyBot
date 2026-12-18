@@ -52,21 +52,34 @@ object DrawlyBackup {
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key(password, salt), "AES"), GCMParameterSpec(128, iv))
         val plain = cipher.doFinal(bytes.copyOfRange(32, bytes.size))
         var settings: Map<String,String> = emptyMap()
+        var hasRecognizedData = false
         ZipInputStream(ByteArrayInputStream(plain)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 when (entry.name) {
-                    "database.sqlite3" -> database.outputStream().use { zip.copyTo(it) }
+                    "database.sqlite3" -> {
+                        database.outputStream().use { zip.copyTo(it) }
+                        hasRecognizedData = database.isFile && database.length() > 0
+                    }
                     "settings.json" -> {
                         val text = zip.readBytes().toString(Charsets.UTF_8)
                         val json = JSONObject(text)
-                        settings = json.keys().asSequence().associateWith { json.optString(it, "") }
+                        val values = linkedMapOf<String, String>()
+                        val keys = json.keys()
+                        while (keys.hasNext()) {
+                            val name = keys.next()
+                            val value = json.opt(name)
+                            if (value is String && value.isNotBlank()) values[name] = value
+                        }
+                        settings = values
+                        hasRecognizedData = true
                     }
                 }
                 zip.closeEntry()
             }
         }
-        require(database.isFile && database.length() > 0) { "В резервной копии нет базы данных" }
+        require(hasRecognizedData) { "В резервной копии нет распознаваемых данных" }
+        require(!database.exists() || database.length() > 0) { "База данных в резервной копии повреждена" }
         return settings
     }
 }
