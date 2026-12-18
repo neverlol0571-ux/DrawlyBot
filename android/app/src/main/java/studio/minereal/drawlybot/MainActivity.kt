@@ -187,7 +187,10 @@ class MainActivity : ComponentActivity() {
                     Thread({
                         val result = try {
                             Python.getInstance().getModule("drawlybot.android_runtime").callAttr(method, *args).toString()
-                        } catch (e: Exception) { "ОШИБКА: ${e.message ?: "неизвестная ошибка"}" }
+                        } catch (e: Exception) {
+                            DrawlyLogStore.append(this@MainActivity, "Ошибка действия $method: ${e.message ?: "неизвестная ошибка"}")
+                            "ОШИБКА: ${e.message ?: "неизвестная ошибка"}"
+                        }
                         runOnUiThread { busy = false; done(result) }
                     }, "DrawlyBotAppAction").start()
                 }
@@ -402,7 +405,9 @@ class MainActivity : ComponentActivity() {
                                             cloudEnabled = enabled
                                             prefs.edit().putString("cloud_control_key", cloudKey.trim()).putBoolean("cloud_sync_enabled", enabled).apply()
                                             val action = if (enabled) BotService.ACTION_CONNECT_CLOUD else BotService.ACTION_DISCONNECT_CLOUD
-                                            ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(action))
+                                            val serviceIntent = Intent(this@MainActivity, BotService::class.java).setAction(action)
+                                            if (enabled) ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                                            else startService(serviceIntent)
                                             message = if (enabled) "Облачная синхронизация включена по запросу." else "Облако отключено. Приложение работает локально."
                                         }
                                     })
