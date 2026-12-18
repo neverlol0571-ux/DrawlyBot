@@ -340,9 +340,9 @@ def _app_moderate_username(username, banned, channel=""):
     state = "заблокирован" if banned else "разблокирован"
     text = f"@{normalized} ({telegram_id}) {state} в боте."
     if results:
-        text += "\\n" + "\\n".join(results)
+        text += "\n" + "\n".join(results)
     elif not channels:
-        text += "\\nКаналы не настроены; выполнено только действие в боте."
+        text += "\nКаналы не настроены; выполнено только действие в боте."
     return text
 
 
