@@ -76,6 +76,24 @@ class DrawlyBot:
                 if self.is_admin(user.id):
                     self.bot.reply_to(message, "🛡 Администраторам запрещено участвовать в розыгрышах. Ты можешь управлять ими через панель администратора.")
                     return
+                if int(giveaway["participation_mode"] or 1) == 2:
+                    import json
+                    try:
+                        required = json.loads(giveaway["required_channels_json"] or "[]")
+                    except (TypeError, ValueError):
+                        required = []
+                    missing = []
+                    for channel in required:
+                        try:
+                            membership = self.bot.get_chat_member(channel, user.id)
+                            if membership.status not in ("creator", "administrator", "member"):
+                                missing.append(channel)
+                        except Exception:
+                            missing.append(channel)
+                    if missing:
+                        links = "\\n".join(f"• {html.escape(str(item))}" for item in required)
+                        self.bot.reply_to(message, "Чтобы участвовать, подпишись на все каналы, затем снова перейди по ссылке розыгрыша.\\n\\n" + links, disable_web_page_preview=True)
+                        return
                 number, status = self.db.join(
                     giveaway["id"], user.id, user.username,
                     user.full_name or str(user.id), excluded_telegram_ids=self.config.admin_ids
@@ -378,7 +396,57 @@ class DrawlyBot:
         elif description.startswith("/") or len(description) > 1000:
             self.bot.reply_to(message, "Описание должно быть обычным текстом до 1000 символов. Используй /skip или начни заново через /new.")
             return
-        self._finish_create_giveaway(message, title, winner_count, description)
+        prompt = self.bot.reply_to(message, "Выбери режим участия:\\n1 — без условий\\n2 — подписка на 1–10 Telegram-каналов.\\nОтправь 1 или 2.")
+        self.bot.register_next_step_handler(prompt, self._create_from_mode, title, winner_count, description)
+
+    def _create_from_mode(self, message, title, winner_count, description):
+        if not self.is_admin(message.from_user.id):
+            return
+        value = (message.text or "").strip()
+        if value == "/cancel":
+            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+            return
+        if value not in ("1", "2"):
+            self.bot.reply_to(message, "Укажи 1 или 2. Создание отменено.")
+            return
+        if value == "1":
+            self._finish_create_giveaway(message, title, winner_count, description, 1, [])
+            return
+        prompt = self.bot.reply_to(message, "Отправь от 1 до 10 ссылок на публичные каналы, по одной в строке. Бот должен быть добавлен в каждый канал. Приватные invite-ссылки не подходят для автоматической проверки.")
+        self.bot.register_next_step_handler(prompt, self._create_from_channels, title, winner_count, description)
+
+    def _create_from_channels(self, message, title, winner_count, description):
+        if not self.is_admin(message.from_user.id):
+            return
+        raw = (message.text or "").strip()
+        if raw == "/cancel":
+            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+            return
+        channels = []
+        for line in raw.splitlines():
+            item = line.strip()
+            if not item:
+                continue
+            if item.startswith("https://t.me/"):
+                item = "@" + item.removeprefix("https://t.me/").strip("/").split("/")[0]
+            elif item.startswith("t.me/"):
+                item = "@" + item.removeprefix("t.me/").strip("/").split("/")[0]
+            if item.startswith("@") or item.lstrip("-").isdigit():
+                channels.append(item)
+            else:
+                self.bot.reply_to(message, "Нужны публичные ссылки вида https://t.me/channel или @channel. Создание отменено.")
+                return
+        channels = list(dict.fromkeys(channels))
+        if not 1 <= len(channels) <= 10:
+            self.bot.reply_to(message, "Нужно указать от 1 до 10 разных каналов. Создание отменено.")
+            return
+        for channel in channels:
+            try:
+                self.bot.get_chat(channel)
+            except Exception:
+                self.bot.reply_to(message, f"Не удалось получить канал {html.escape(channel)}. Проверь ссылку и права бота.")
+                return
+        self._finish_create_giveaway(message, title, winner_count, description, 2, channels)
 
     def configured_channels(self):
         return tuple(dict.fromkeys(
@@ -469,14 +537,16 @@ class DrawlyBot:
         self.queue_schedule_announcement(giveaway_id, utc_value)
         self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[1] + " " + parts[2] + "</b>.")
 
-    def _finish_create_giveaway(self, message, title, winner_count, description):
+    def _finish_create_giveaway(self, message, title, winner_count, description, participation_mode=1, required_channels=None):
         giveaway_id, token = self.db.create_giveaway(
-            title, description=description, winner_count=winner_count
+            title, description=description, winner_count=winner_count,
+            participation_mode=participation_mode, required_channels=required_channels or [],
+            organizer_id=message.from_user.id, organizer_username=message.from_user.username,
         )
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
         self.queue_open_announcement(giveaway_id, title, description, winner_count, link)
-        details = f"Победителей: <b>{winner_count}</b>"
+        details = f"Победителей: <b>{winner_count}</b>\\nРежим: <b>{'без условий' if participation_mode == 1 else 'подписка на каналы'}</b>"
         if description:
             details += f"\nОписание: {html.escape(description)}"
         self.bot.send_message(
