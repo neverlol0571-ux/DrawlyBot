@@ -284,6 +284,7 @@ class Database:
                         "confirmation_hours", "participant_snapshot_json", "participant_snapshot_hash", "snapshot_created_at",
                     ]
                     values = [row.get(column) for column in columns]
+                    values[columns.index("confirmation_hours")] = int(row.get("confirmation_hours") or 48)
                     con.execute(
                         "INSERT OR IGNORE INTO giveaways(" + ",".join(columns) + ") VALUES(" +
                         ",".join("?" for _ in columns) + ")",
@@ -750,6 +751,13 @@ class Database:
         with self.connect() as con:
             row = con.execute("SELECT participant_snapshot_hash,snapshot_created_at,confirmation_hours FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
             return dict(row) if row else None
+
+    def claims_for_giveaway(self, giveaway_id):
+        with self.connect() as con:
+            return con.execute("""SELECT c.status,c.deadline_at,c.confirmed_at,p.telegram_id,p.username,p.display_name,p.entry_number,w.place
+                FROM winner_claims c JOIN participants p ON p.id=c.participant_id
+                LEFT JOIN winners w ON w.giveaway_id=c.giveaway_id AND w.participant_id=c.participant_id
+                WHERE c.giveaway_id=? ORDER BY w.place,c.id""", (giveaway_id,)).fetchall()
 
     def backup_winner_rows(self, giveaway_id):
         with self.connect() as con:
