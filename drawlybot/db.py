@@ -194,9 +194,9 @@ class Database:
                         (g["id"],),
                     ).fetchall()
                 ]
-                reserves = [dict(row) for row in con.execute(\"\"\"SELECT b.reserve_place,b.status,b.selected_at,p.id AS participant_id,p.telegram_id,p.username,p.display_name,p.entry_number
-                    FROM backup_winners b JOIN participants p ON p.id=b.participant_id WHERE b.giveaway_id=? ORDER BY b.reserve_place\"\"\", (g["id"],)).fetchall()]
-                claims = [dict(row) for row in con.execute("SELECT * FROM winner_claims WHERE giveaway_id=? ORDER BY id", (g["id"],)).fetchall()]
+                reserves = [dict(row) for row in con.execute("""SELECT b.reserve_place,b.status,b.selected_at,p.id AS participant_id,p.telegram_id,p.username,p.display_name,p.entry_number
+                    FROM backup_winners b JOIN participants p ON p.id=b.participant_id WHERE b.giveaway_id=? ORDER BY b.reserve_place""", (g["id"],)).fetchall()]
+                claims = [dict(row) for row in con.execute("""SELECT c.*,p.telegram_id FROM winner_claims c JOIN participants p ON p.id=c.participant_id WHERE c.giveaway_id=? ORDER BY c.id""", (g["id"],)).fetchall()]
                 appeals = [dict(row) for row in con.execute("SELECT * FROM giveaway_appeals WHERE giveaway_id=? ORDER BY id", (g["id"],)).fetchall()]
                 payload = {
                     "giveaway": g,
@@ -377,8 +377,9 @@ class Database:
                         (giveaway_id, int(winner["telegram_id"])),
                     ).fetchone()
                     if participant:
-                        con.execute("""INSERT OR IGNORE INTO winners
-                            (giveaway_id,participant_id,place,selected_at) VALUES(?,?,?,?)""",
+                        con.execute("""INSERT INTO winners
+                            (giveaway_id,participant_id,place,selected_at) VALUES(?,?,?,?)
+                            ON CONFLICT(giveaway_id,place) DO UPDATE SET participant_id=excluded.participant_id,selected_at=excluded.selected_at""",
                             (giveaway_id, participant["id"], int(winner["place"]),
                              winner.get("selected_at") or "CURRENT_TIMESTAMP"))
 
@@ -392,19 +393,23 @@ class Database:
                             (giveaway_id, participant["id"], int(reserve["reserve_place"]),
                              reserve.get("status", "available"), reserve.get("selected_at") or "CURRENT_TIMESTAMP"))
                 for claim in payload.get("winner_claims") or []:
-                    participant = con.execute("SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=(SELECT telegram_id FROM participants WHERE id=?)",
-                                              (giveaway_id, int(claim.get("participant_id") or 0))).fetchone()
+                    participant = con.execute("SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=?",
+                                              (giveaway_id, int(claim.get("telegram_id") or 0))).fetchone()
                     if participant:
-                        con.execute("""INSERT OR IGNORE INTO winner_claims
+                        con.execute("""INSERT INTO winner_claims
                             (giveaway_id,participant_id,deadline_at,reminder_at,reminder_sent_at,status,confirmed_at,created_at)
-                            VALUES(?,?,?,?,?,?,?,?)""",
+                            VALUES(?,?,?,?,?,?,?,?)
+                            ON CONFLICT(giveaway_id,participant_id) DO UPDATE SET deadline_at=excluded.deadline_at,
+                            reminder_at=excluded.reminder_at,reminder_sent_at=excluded.reminder_sent_at,
+                            status=excluded.status,confirmed_at=excluded.confirmed_at""",
                             (giveaway_id, participant["id"], claim["deadline_at"], claim["reminder_at"],
                              claim.get("reminder_sent_at"), claim.get("status", "pending"),
                              claim.get("confirmed_at"), claim.get("created_at") or "CURRENT_TIMESTAMP"))
                 for appeal in payload.get("appeals") or []:
-                    con.execute("""INSERT OR IGNORE INTO giveaway_appeals
+                    con.execute("""INSERT INTO giveaway_appeals
                         (id,giveaway_id,telegram_id,reason,status,admin_id,resolution,created_at,resolved_at)
-                        VALUES(?,?,?,?,?,?,?,?,?)""",
+                        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,
+                        admin_id=excluded.admin_id,resolution=excluded.resolution,resolved_at=excluded.resolved_at""",
                         (appeal.get("id"), giveaway_id, int(appeal["telegram_id"]), appeal["reason"],
                          appeal.get("status", "open"), appeal.get("admin_id"), appeal.get("resolution"),
                          appeal.get("created_at") or "CURRENT_TIMESTAMP", appeal.get("resolved_at")))
