@@ -3,7 +3,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <permission android:name="studio.minereal.drawlybot.permission.READ_LOGS" android:protectionLevel="signature" />
     <application android:allowBackup="false" android:icon="@drawable/drawlybot_icon" android:roundIcon="@drawable/drawlybot_icon" android:label="DrawlyBot" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name=".DrawlyLogProvider" android:authorities="studio.minereal.drawlybot.logs" android:exported="true" android:readPermission="studio.minereal.drawlybot.permission.READ_LOGS" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
