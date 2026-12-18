@@ -38,6 +38,30 @@ class GiveawayAdvancedFeaturesTests(unittest.TestCase):
         frozen = self.db.participants(self.giveaway_id)
         self.assertEqual([p["telegram_id"] for p in frozen], [101, 102, 103])
 
+    def test_new_giveaway_state_syncs_between_devices(self):
+        self.assertTrue(self.db.close_giveaway(self.giveaway_id))
+        self.assertTrue(self.db.claim_draw(self.giveaway_id, 0))
+        participants = self.db.participants(self.giveaway_id)
+        self.db.finish_with_winners(
+            self.giveaway_id,
+            [participants[0]["id"]],
+            reserve_ids=[participants[1]["id"], participants[2]["id"]],
+        )
+        appeal_id, status = self.db.add_appeal(
+            self.giveaway_id, 102, "Проверка синхронизации обращения"
+        )
+        self.assertEqual(status, "created")
+
+        target = Database(os.path.join(self.temp.name, "second-device.sqlite3"))
+        merged = target.merge_cloud_snapshot(self.db.export_cloud_snapshot())
+        self.assertEqual(merged["giveaways"], 1)
+        self.assertEqual(len(target.participants(self.giveaway_id)), 3)
+        self.assertEqual(len(target.backup_winner_rows(self.giveaway_id)), 2)
+        self.assertEqual(len(target.claims_for_giveaway(self.giveaway_id)), 1)
+        synced_appeals = target.list_appeals("open")
+        self.assertEqual(len(synced_appeals), 1)
+        self.assertEqual(synced_appeals[0]["id"], appeal_id)
+
     def test_reserves_confirmation_and_appeals(self):
         self.assertTrue(self.db.close_giveaway(self.giveaway_id))
         self.assertTrue(self.db.claim_draw(self.giveaway_id, 0))
