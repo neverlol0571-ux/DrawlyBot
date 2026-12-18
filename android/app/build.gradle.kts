@@ -23,7 +23,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = maxOf(4, System.getenv("DRAWLYBOT_VERSION_CODE")?.toIntOrNull() ?: 4)
-        versionName = "0.4.2"
+        versionName = "0.4.3"
         ndk {
             // Основная архитектура современных Android-телефонов и x86_64 для эмуляторов.
             abiFilters += listOf("arm64-v8a", "x86_64")
