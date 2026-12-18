@@ -419,6 +419,28 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(found["title"], "Тест")
         self.assertIsNone(self.db.get_giveaway_by_id(999999))
 
+    def test_giveaway_persists_participation_rules_and_creator(self):
+        gid, _ = self.db.create_giveaway(
+            "С подпиской", "Описание", 2, 2, ["@channel_a", "@channel_b"], 111, "owner"
+        )
+        giveaway = self.db.get_giveaway_by_id(gid)
+        self.assertEqual(giveaway["participation_mode"], 2)
+        self.assertEqual(giveaway["required_channels_json"], '["@channel_a", "@channel_b"]')
+        self.assertEqual(giveaway["organizer_id"], 111)
+        self.assertEqual(giveaway["organizer_username"], "owner")
+
+    def test_cloud_snapshot_preserves_giveaway_mode_and_organizer(self):
+        gid, _ = self.db.create_giveaway(
+            "Cloud rules", "", 1, 2, ["@news"], 222, "customer"
+        )
+        remote = Database(str(Path(self.tmp.name) / "rules_remote.sqlite3"))
+        remote.merge_cloud_snapshot(self.db.export_cloud_snapshot())
+        copied = remote.get_giveaway_by_id(gid)
+        self.assertEqual(copied["participation_mode"], 2)
+        self.assertEqual(copied["required_channels_json"], '["@news"]')
+        self.assertEqual(copied["organizer_id"], 222)
+        self.assertEqual(copied["organizer_username"], "customer")
+
     def test_stats_count_registered_users_and_activity(self):
         self.db.remember_user(101, "first", "First")
         self.db.remember_user(202, "second", "Second")
