@@ -88,11 +88,32 @@ class MainActivity : ComponentActivity() {
                 contentResolver.openInputStream(source)?.use { input -> encrypted.outputStream().use { input.copyTo(it) } }
                     ?: throw IllegalStateException("Не удалось прочитать резервную копию")
                 val restored = DrawlyBackup.decrypt(encrypted, database, password)
-                backupRuntime().callAttr("app_restore_from", database.absolutePath)
+                val databaseRestored = database.isFile && database.length() > 0
+                if (databaseRestored) {
+                    backupRuntime().callAttr("app_restore_from", database.absolutePath)
+                }
                 val editor = securePrefs().edit()
-                restored.forEach { (key, value) -> editor.putString(key, value) }
+                var settingsRestored = 0
+                restored.forEach { (key, value) ->
+                    // Missing or empty values in an older/partial backup must not erase current settings.
+                    if (key.isNotBlank() && value.isNotBlank()) {
+                        editor.putString(key, value)
+                        settingsRestored++
+                    }
+                }
                 editor.apply()
-                runOnUiThread { Toast.makeText(this, "База и настройки восстановлены. Перезапусти приложение.", Toast.LENGTH_LONG).show() }
+                val restoredParts = buildList {
+                    if (databaseRestored) add("база данных")
+                    if (settingsRestored > 0) add("$settingsRestored настроек")
+                }.joinToString(" и ")
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        if (restoredParts.isBlank()) "В файле не нашлось данных для восстановления"
+                        else "Восстановлено: $restoredParts. Перезапусти приложение.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             } catch (error: Exception) {
                 runOnUiThread { Toast.makeText(this, "Восстановление не выполнено: ${error.message}", Toast.LENGTH_LONG).show() }
             } finally { encrypted.delete(); database.delete() }
@@ -354,7 +375,13 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(backupPassword, { backupPassword = it }, label = { Text("Пароль резервной копии (от 10 символов)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(enabled = backupPassword.length >= 10, onClick = { backupExporter.launch("DrawlyBot-full-backup.drb") }, modifier = Modifier.weight(1f)) { Text("Сохранить всё") }
-                                    OutlinedButton(enabled = backupPassword.length >= 10, onClick = { backupImporter.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Восстановить всё") }
+                                    OutlinedButton(onClick = {
+                                        if (backupPassword.length < 10) {
+                                            message = "Введи пароль резервной копии (минимум 10 символов)"
+                                        } else {
+                                            backupImporter.launch(arrayOf("application/octet-stream", "*/*"))
+                                        }
+                                    }, modifier = Modifier.weight(1f)) { Text("Восстановить всё") }
                                 }
                                 Text("Зашифрованная копия включает базу, розыгрыши, участников, победителей, очереди, токен Telegram, ID администраторов, каналы и ключ облака. Пароль не теряй: без него восстановить копию нельзя.", style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(enabled = cloudKey.length >= 32, onClick = {
