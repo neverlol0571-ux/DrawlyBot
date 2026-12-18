@@ -427,7 +427,8 @@ class DrawlyBot:
             giveaway = self.db.get_giveaway_by_id(int(parts[1]))
             organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
             label = "@" + winner["username"] if winner["username"] else winner["display_name"]
-            contact = self.contact_url() or f"tg://user?id={organizer_id}"
+            organizer_username = giveaway["organizer_username"]
+            contact = f"https://t.me/{organizer_username}" if organizer_username else f"tg://user?id={organizer_id}"
             try:
                 self.bot.send_message(winner["telegram_id"],
                     f"🎉 Ты выбран(а) следующим победителем розыгрыша «{html.escape(giveaway['title'])}»!\n"
