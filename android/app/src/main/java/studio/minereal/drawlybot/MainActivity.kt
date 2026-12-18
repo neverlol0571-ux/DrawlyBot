@@ -159,6 +159,8 @@ class MainActivity : ComponentActivity() {
                 var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
                 var cloudKey by remember { mutableStateOf(prefs.getString("cloud_control_key", "").orEmpty()) }
+                var cloudEnabled by remember { mutableStateOf(prefs.getBoolean("cloud_sync_enabled", false)) }
+                var showCompanionPrompt by remember { mutableStateOf(!getSharedPreferences("drawlybot_onboarding", MODE_PRIVATE).getBoolean("companion_prompt_shown", false)) }
                 var backupPassword by remember { mutableStateOf("") }
                 SideEffect { backupPasswordForAction = backupPassword }
                 val savedState = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
@@ -211,6 +213,13 @@ class MainActivity : ComponentActivity() {
                     onDispose { unregisterReceiver(receiver) }
                 }
 
+                if (showCompanionPrompt) AlertDialog(
+                    onDismissRequest = { showCompanionPrompt = false; getSharedPreferences("drawlybot_onboarding", MODE_PRIVATE).edit().putBoolean("companion_prompt_shown", true).apply() },
+                    title = { Text("Приложение журналов DrawlyBot") },
+                    text = { Text("Дополнительное приложение показывает технические события и ошибки основного DrawlyBot. Его можно установить отдельно.") },
+                    confirmButton = { TextButton(onClick = { showCompanionPrompt = false; getSharedPreferences("drawlybot_onboarding", MODE_PRIVATE).edit().putBoolean("companion_prompt_shown", true).apply(); startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/neverlol0571-ux/DrawlyBot/actions"))) }) { Text("Скачать") } },
+                    dismissButton = { TextButton(onClick = { showCompanionPrompt = false; getSharedPreferences("drawlybot_onboarding", MODE_PRIVATE).edit().putBoolean("companion_prompt_shown", true).apply() }) { Text("Позже") } }
+                )
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF11101B)) {
                     Column(
                         Modifier.fillMaxSize()
@@ -384,11 +393,26 @@ class MainActivity : ComponentActivity() {
                                     }, modifier = Modifier.weight(1f)) { Text("Восстановить всё") }
                                 }
                                 Text("Зашифрованная копия включает базу, розыгрыши, участников, победителей, очереди, токен Telegram, ID администраторов, каналы и ключ облака. Пароль не теряй: без него восстановить копию нельзя.", style = MaterialTheme.typography.bodySmall)
-                                OutlinedButton(enabled = cloudKey.length >= 32, onClick = {
-                                    prefs.edit().putString("cloud_control_key", cloudKey.trim()).apply()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(if (cloudEnabled) "Облако включено" else "Работа локально", modifier = Modifier.weight(1f))
+                                    Switch(checked = cloudEnabled, onCheckedChange = { enabled ->
+                                        if (enabled && cloudKey.trim().length < 32) {
+                                            message = "Сначала введи ключ облачной синхронизации"
+                                        } else {
+                                            cloudEnabled = enabled
+                                            prefs.edit().putString("cloud_control_key", cloudKey.trim()).putBoolean("cloud_sync_enabled", enabled).apply()
+                                            val action = if (enabled) BotService.ACTION_CONNECT_CLOUD else BotService.ACTION_DISCONNECT_CLOUD
+                                            ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(action))
+                                            message = if (enabled) "Облачная синхронизация включена по запросу." else "Облако отключено. Приложение работает локально."
+                                        }
+                                    })
+                                }
+                                OutlinedButton(enabled = cloudKey.length >= 32 && !cloudEnabled, onClick = {
+                                    prefs.edit().putString("cloud_control_key", cloudKey.trim()).putBoolean("cloud_sync_enabled", true).apply()
+                                    cloudEnabled = true
                                     ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_CONNECT_CLOUD))
                                     message = "Подключаем облачный контроль. Держи DrawlyBot активным на обоих устройствах."
-                                }, modifier = Modifier.fillMaxWidth()) { Text("☁ Подключить синхронизацию устройств") }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("☁ Включить связь с сервером") }
                                 Text("Оба администратора получают одинаковые права управления. Сохрани настройки кнопкой «Запустить».", style = MaterialTheme.typography.bodySmall)
                             }
                         }
