@@ -146,6 +146,9 @@ class MainActivity : ComponentActivity() {
                 var title by remember { mutableStateOf("") }
                 var description by remember { mutableStateOf("") }
                 var winnerCount by remember { mutableStateOf("1") }
+                var participationMode by remember { mutableIntStateOf(1) }
+                var requiredChannels by remember { mutableStateOf("") }
+                var organizerIsDeveloper by remember { mutableStateOf(true) }
                 var closeAt by remember { mutableStateOf("") }
                 var scheduleGiveawayId by remember { mutableStateOf("") }
                 var broadcastText by remember { mutableStateOf("") }
@@ -234,10 +237,44 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(description, { description = it }, label = { Text("Описание") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                 OutlinedTextField(winnerCount, { winnerCount = it.filter(Char::isDigit).take(3) }, label = { Text("Количество победителей (1–100)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Text("Режим участия", style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = participationMode == 1, onClick = { participationMode = 1 })
+                                    Text("1. Без условий")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = participationMode == 2, onClick = { participationMode = 2 })
+                                    Text("2. Подписка на каналы")
+                                }
+                                if (participationMode == 2) {
+                                    OutlinedTextField(
+                                        requiredChannels, { requiredChannels = it },
+                                        label = { Text("От 1 до 10 публичных ссылок, каждая с новой строки") },
+                                        modifier = Modifier.fillMaxWidth(), minLines = 3
+                                    )
+                                    Text("Бот должен быть добавлен в каждый канал. Приватные invite-ссылки не подходят для автоматической проверки.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("Кому отправлять итоги?", style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = organizerIsDeveloper, onClick = { organizerIsDeveloper = true })
+                                    Text("Я (разработчик)")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = !organizerIsDeveloper, onClick = { organizerIsDeveloper = false })
+                                    Text("Заказчик")
+                                }
                                 Button(enabled = !busy, onClick = {
-                                    runtimeCall("app_create_giveaway", title, winnerCount.toIntOrNull() ?: 0, description) { result ->
-                                        message = result
-                                        if (!result.startsWith("ОШИБКА:")) { title = ""; description = ""; winnerCount = "1"; refreshGiveaways() }
+                                    val organizerId = if (organizerIsDeveloper) developer.toLongOrNull() else client.toLongOrNull()
+                                    val channels = requiredChannels.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                    if (organizerId == null) {
+                                        message = "Проверь Telegram ID выбранного организатора"
+                                    } else if (participationMode == 2 && channels.size !in 1..10) {
+                                        message = "Для второго режима укажи от 1 до 10 каналов"
+                                    } else {
+                                        runtimeCall("app_create_giveaway", title, winnerCount.toIntOrNull() ?: 0, description, participationMode, JSONArray(channels).toString(), organizerId) { result ->
+                                            message = result
+                                            if (!result.startsWith("ОШИБКА:")) { title = ""; description = ""; winnerCount = "1"; requiredChannels = ""; participationMode = 1; refreshGiveaways() }
+                                        }
                                     }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Создать и получить ссылку") }
                             }
