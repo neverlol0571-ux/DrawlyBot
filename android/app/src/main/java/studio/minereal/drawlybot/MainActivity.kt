@@ -293,6 +293,12 @@ class MainActivity : ComponentActivity() {
                 var scheduleDayMonth by remember { mutableStateOf("") }
                 var scheduleTime by remember { mutableStateOf("") }
                 var scheduleGiveawayId by remember { mutableStateOf("") }
+                var featureGiveawayId by remember { mutableStateOf("") }
+                var confirmationHours by remember { mutableStateOf("48") }
+                var featureDetails by remember { mutableStateOf("") }
+                var appealId by remember { mutableStateOf("") }
+                var appealResolution by remember { mutableStateOf("") }
+                var openAppeals by remember { mutableStateOf(listOf<JSONObject>()) }
                 var moderationUsername by remember { mutableStateOf("") }
                 var moderationChannel by remember { mutableStateOf("") }
                 var broadcastText by remember { mutableStateOf("") }
@@ -489,6 +495,128 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     HorizontalDivider()
+                                }
+                            }
+                        }
+
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("🏆 Дополнительные функции розыгрышей", style = MaterialTheme.typography.titleLarge)
+                                Text("Заморозка списка происходит автоматически при закрытии набора. Здесь можно управлять сроками, резервом, подтверждениями и апелляциями.")
+                                OutlinedTextField(
+                                    featureGiveawayId,
+                                    { featureGiveawayId = it.filter(Char::isDigit) },
+                                    label = { Text("ID розыгрыша") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    confirmationHours,
+                                    { confirmationHours = it.filter(Char::isDigit).take(3) },
+                                    label = { Text("Срок подтверждения выигрыша (1–720 часов)") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                                Button(enabled = !busy && featureGiveawayId.isNotBlank() && confirmationHours.toIntOrNull() != null && confirmationHours.toInt() in 1..720, onClick = {
+                                    val actorId = if (organizerIsDeveloper) developer.toLongOrNull() ?: 0L else client.toLongOrNull() ?: 0L
+                                    runtimeCall("app_set_confirmation_deadline", featureGiveawayId.toInt(), confirmationHours.toInt(), actorId) { message = it }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить срок подтверждения") }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !busy && featureGiveawayId.isNotBlank(), onClick = {
+                                        runtimeCall("app_giveaway_reserves_json", featureGiveawayId.toInt()) { raw ->
+                                            featureDetails = try {
+                                                val array = JSONArray(raw)
+                                                if (array.length() == 0) "Резервных кандидатов нет." else
+                                                    (0 until array.length()).joinToString("\n") { index ->
+                                                        val item = array.getJSONObject(index)
+                                                        "${item.optInt("reserve_place")}. ${item.optString("username").ifBlank { item.optString("display_name") }} · билет №${item.optInt("entry_number")} · ${item.optString("status")}"
+                                                    }
+                                            } catch (_: Exception) { raw }
+                                        }
+                                    }, modifier = Modifier.weight(1f)) { Text("Резерв") }
+                                    OutlinedButton(enabled = !busy && featureGiveawayId.isNotBlank(), onClick = {
+                                        runtimeCall("app_giveaway_claims_json", featureGiveawayId.toInt()) { raw ->
+                                            featureDetails = try {
+                                                val array = JSONArray(raw)
+                                                if (array.length() == 0) "Записей о подтверждении нет." else
+                                                    (0 until array.length()).joinToString("\n") { index ->
+                                                        val item = array.getJSONObject(index)
+                                                        "${item.optInt("place")}. ${item.optString("username").ifBlank { item.optString("display_name") }} · ${item.optString("status")} · до ${item.optString("deadline_at")}"
+                                                    }
+                                            } catch (_: Exception) { raw }
+                                        }
+                                    }, modifier = Modifier.weight(1f)) { Text("Подтверждения") }
+                                }
+                                OutlinedButton(enabled = !busy && featureGiveawayId.isNotBlank(), onClick = {
+                                    val actorId = if (organizerIsDeveloper) developer.toLongOrNull() ?: 0L else client.toLongOrNull() ?: 0L
+                                    runtimeCall("app_promote_backup_winner", featureGiveawayId.toInt(), actorId) {
+                                        message = it
+                                        runtimeCall("app_giveaway_reserves_json", featureGiveawayId.toInt()) { featureDetails = it }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Назначить следующего резервного победителя") }
+                                if (featureDetails.isNotBlank()) Text(featureDetails, style = MaterialTheme.typography.bodySmall)
+                                HorizontalDivider()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("⚖️ Обращения участников", style = MaterialTheme.typography.titleMedium)
+                                    TextButton(enabled = !busy, onClick = {
+                                        runtimeCall("app_appeals_json") { raw ->
+                                            try {
+                                                val array = JSONArray(raw)
+                                                openAppeals = (0 until array.length()).map { array.getJSONObject(it) }
+                                                if (openAppeals.isEmpty()) featureDetails = "Открытых обращений нет."
+                                            } catch (_: Exception) { featureDetails = raw }
+                                        }
+                                    }) { Text("Обновить") }
+                                }
+                                if (openAppeals.isEmpty()) {
+                                    Text("Нажми «Обновить», чтобы загрузить обращения.")
+                                } else {
+                                    openAppeals.forEach { appeal ->
+                                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                            Text("#${appeal.optInt("id")} · розыгрыш #${appeal.optInt("giveaway_id")} · Telegram ID ${appeal.optLong("telegram_id")}", style = MaterialTheme.typography.labelLarge)
+                                            Text(appeal.optString("reason"), style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = { appealId = appeal.optInt("id").toString() }) { Text("Выбрать обращение") }
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    appealId,
+                                    { appealId = it.filter(Char::isDigit) },
+                                    label = { Text("ID обращения") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    appealResolution,
+                                    { appealResolution = it },
+                                    label = { Text("Комментарий решения") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = !busy && appealId.isNotBlank() && appealResolution.isNotBlank(), onClick = {
+                                        val actorId = if (organizerIsDeveloper) developer.toLongOrNull() ?: 0L else client.toLongOrNull() ?: 0L
+                                        runtimeCall("app_resolve_appeal", appealId.toInt(), actorId, appealResolution, false) {
+                                            message = it
+                                            appealResolution = ""
+                                            runtimeCall("app_appeals_json") { raw ->
+                                                val array = JSONArray(raw)
+                                                openAppeals = (0 until array.length()).map { index -> array.getJSONObject(index) }
+                                            }
+                                        }
+                                    }, modifier = Modifier.weight(1f)) { Text("Рассмотреть") }
+                                    OutlinedButton(enabled = !busy && appealId.isNotBlank() && appealResolution.isNotBlank(), onClick = {
+                                        val actorId = if (organizerIsDeveloper) developer.toLongOrNull() ?: 0L else client.toLongOrNull() ?: 0L
+                                        runtimeCall("app_resolve_appeal", appealId.toInt(), actorId, appealResolution, true) {
+                                            message = it
+                                            appealResolution = ""
+                                            runtimeCall("app_appeals_json") { raw ->
+                                                val array = JSONArray(raw)
+                                                openAppeals = (0 until array.length()).map { index -> array.getJSONObject(index) }
+                                            }
+                                        }
+                                    }, modifier = Modifier.weight(1f)) { Text("Отклонить") }
                                 }
                             }
                         }
