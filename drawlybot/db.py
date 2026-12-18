@@ -77,6 +77,40 @@ CREATE TABLE IF NOT EXISTS winner_notification_outbox (
  last_error TEXT, sent_at TEXT,
  UNIQUE(giveaway_id, participant_id)
 );
+CREATE TABLE IF NOT EXISTS backup_winners (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
+ participant_id INTEGER NOT NULL REFERENCES participants(id),
+ reserve_place INTEGER NOT NULL,
+ status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','promoted','skipped')),
+ selected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(giveaway_id, participant_id), UNIQUE(giveaway_id, reserve_place)
+);
+CREATE TABLE IF NOT EXISTS winner_claims (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
+ participant_id INTEGER NOT NULL REFERENCES participants(id),
+ deadline_at TEXT NOT NULL,
+ reminder_at TEXT NOT NULL,
+ reminder_sent_at TEXT,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','confirmed','expired','replaced')),
+ confirmed_at TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(giveaway_id, participant_id)
+);
+CREATE TABLE IF NOT EXISTS giveaway_appeals (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
+ telegram_id INTEGER NOT NULL,
+ reason TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewed','rejected')),
+ admin_id INTEGER,
+ resolution TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_appeals_status ON giveaway_appeals(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_claims_due ON winner_claims(status, deadline_at, reminder_at);
 """
 
 class Database:
@@ -106,6 +140,14 @@ class Database:
             user_cols = {r["name"] for r in con.execute("PRAGMA table_info(users)")}
             if "banned" not in user_cols:
                 con.execute("ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0")
+            for column, definition in (
+                ("confirmation_hours", "INTEGER NOT NULL DEFAULT 48"),
+                ("participant_snapshot_json", "TEXT"),
+                ("participant_snapshot_hash", "TEXT"),
+                ("snapshot_created_at", "TEXT"),
+            ):
+                if column not in cols:
+                    con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} {definition}")
             con.execute("""UPDATE giveaways
                 SET draw_due_at=datetime(COALESCE(draw_started_at,CURRENT_TIMESTAMP), '+300 seconds')
                 WHERE status='drawing' AND draw_due_at IS NULL""")
@@ -524,9 +566,22 @@ class Database:
             return cur.rowcount == 1
 
     def close_giveaway(self, giveaway_id):
+        """Atomically close registration and freeze the eligible participant set."""
+        import hashlib, json
         with self.connect() as con:
-            cur = con.execute("UPDATE giveaways SET status='closed',closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='open'",
-                              (giveaway_id,))
+            con.execute("BEGIN IMMEDIATE")
+            giveaway = con.execute("SELECT status FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
+            if not giveaway or giveaway["status"] != "open":
+                return False
+            rows = [dict(row) for row in con.execute(\"\"\"SELECT p.* FROM participants p
+                LEFT JOIN users u ON u.telegram_id=p.telegram_id
+                WHERE p.giveaway_id=? AND COALESCE(u.banned,0)=0
+                ORDER BY p.entry_number\"\"\", (giveaway_id,)).fetchall()]
+            snapshot = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            digest = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
+            cur = con.execute(\"\"\"UPDATE giveaways SET status='closed',closed_at=CURRENT_TIMESTAMP,
+                participant_snapshot_json=?,participant_snapshot_hash=?,snapshot_created_at=CURRENT_TIMESTAMP
+                WHERE id=? AND status='open'\"\"\", (snapshot, digest, giveaway_id))
             return cur.rowcount == 1
 
     def claim_draw(self, giveaway_id, delay_seconds=300):
@@ -588,28 +643,43 @@ class Database:
             return cur.rowcount
 
     def participants(self, giveaway_id):
+        import json
         with self.connect() as con:
+            giveaway = con.execute("SELECT participant_snapshot_json FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
+            if giveaway and giveaway["participant_snapshot_json"] is not None:
+                return [dict(row) for row in json.loads(giveaway["participant_snapshot_json"] or "[]")]
             return con.execute("""SELECT p.* FROM participants p
                 LEFT JOIN users u ON u.telegram_id=p.telegram_id
                 WHERE p.giveaway_id=? AND COALESCE(u.banned,0)=0
                 ORDER BY p.entry_number""", (giveaway_id,)).fetchall()
 
-    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None, winner_message=None, public_chat_ids=None):
+    def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None, winner_message=None, public_chat_ids=None, reserve_ids=(), confirmation_hours=48):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
-            current = con.execute("SELECT status,winner_count FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
+            current = con.execute("SELECT status,winner_count,confirmation_hours FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
             if not current or current["status"] != "drawing":
                 raise RuntimeError("Розыгрыш уже обработан или не находится в статусе drawing")
-            if not selected_ids or len(selected_ids) > current["winner_count"] or len(set(selected_ids)) != len(selected_ids):
-                raise ValueError("Некорректный список победителей")
+            reserve_ids = list(reserve_ids or [])
+            all_ids = list(selected_ids) + reserve_ids
+            if (not selected_ids or len(selected_ids) > current["winner_count"] or
+                    len(set(all_ids)) != len(all_ids) or len(reserve_ids) > 10):
+                raise ValueError("Некорректный список победителей или резервных кандидатов")
             valid = con.execute(
-                f"SELECT COUNT(*) n FROM participants p LEFT JOIN users u ON u.telegram_id=p.telegram_id WHERE p.giveaway_id=? AND p.id IN ({','.join('?' for _ in selected_ids)}) AND COALESCE(u.banned,0)=0",
-                (giveaway_id, *selected_ids)).fetchone()["n"]
-            if valid != len(selected_ids):
-                raise ValueError("Победитель не зарегистрирован в этом розыгрыше")
+                f"SELECT COUNT(*) n FROM participants p WHERE p.giveaway_id=? AND p.id IN ({','.join('?' for _ in all_ids)})",
+                (giveaway_id, *all_ids)).fetchone()["n"]
+            if valid != len(all_ids):
+                raise ValueError("Победитель или резервный кандидат не зарегистрирован в снимке розыгрыша")
+            hours = max(1, min(720, int(confirmation_hours or current["confirmation_hours"] or 48)))
             for place, participant_id in enumerate(selected_ids, 1):
                 con.execute("INSERT INTO winners(giveaway_id,participant_id,place) VALUES(?,?,?)",
                             (giveaway_id, participant_id, place))
+                con.execute(\"\"\"INSERT INTO winner_claims
+                    (giveaway_id,participant_id,deadline_at,reminder_at)
+                    VALUES(?,?,datetime('now','+' || ? || ' hours'),datetime('now','+' || ? || ' hours'))\"\"\",
+                    (giveaway_id, participant_id, hours, max(1, hours // 2)))
+            for reserve_place, participant_id in enumerate(reserve_ids, 1):
+                con.execute("INSERT INTO backup_winners(giveaway_id,participant_id,reserve_place) VALUES(?,?,?)",
+                            (giveaway_id, participant_id, reserve_place))
             con.execute("UPDATE giveaways SET status='finished',finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='drawing'",
                         (giveaway_id,))
             if public_message and public_chat_ids:
@@ -630,6 +700,118 @@ class Database:
                          WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,))])
             return con.execute("""SELECT p.*, w.place FROM winners w JOIN participants p ON p.id=w.participant_id
                 WHERE w.giveaway_id=? ORDER BY w.place""", (giveaway_id,)).fetchall()
+
+    def snapshot_info(self, giveaway_id):
+        with self.connect() as con:
+            row = con.execute("SELECT participant_snapshot_hash,snapshot_created_at,confirmation_hours FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
+            return dict(row) if row else None
+
+    def backup_winner_rows(self, giveaway_id):
+        with self.connect() as con:
+            return con.execute("""SELECT b.reserve_place,b.status,p.telegram_id,p.username,p.display_name,p.entry_number
+                FROM backup_winners b JOIN participants p ON p.id=b.participant_id
+                WHERE b.giveaway_id=? ORDER BY b.reserve_place""", (giveaway_id,)).fetchall()
+
+    def set_confirmation_hours(self, giveaway_id, hours):
+        hours = max(1, min(720, int(hours)))
+        with self.connect() as con:
+            cur = con.execute("UPDATE giveaways SET confirmation_hours=? WHERE id=? AND status IN ('open','closed','drawing','finished')", (hours, giveaway_id))
+            if cur.rowcount:
+                con.execute("""UPDATE winner_claims SET deadline_at=datetime(created_at,'+' || ? || ' hours'),
+                    reminder_at=datetime(created_at,'+' || ? || ' hours')
+                    WHERE giveaway_id=? AND status='pending'""", (hours, max(1, hours // 2), giveaway_id))
+            return cur.rowcount == 1
+
+    def confirm_winner(self, giveaway_id, telegram_id):
+        with self.connect() as con:
+            cur = con.execute("""UPDATE winner_claims SET status='confirmed',confirmed_at=CURRENT_TIMESTAMP
+                WHERE giveaway_id=? AND participant_id IN
+                (SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=?)
+                AND status='pending' AND deadline_at>CURRENT_TIMESTAMP""",
+                (giveaway_id, giveaway_id, telegram_id))
+            return cur.rowcount == 1
+
+    def pending_claim_reminders(self):
+        with self.connect() as con:
+            return con.execute("""SELECT c.*,p.telegram_id,g.title,g.id AS gid
+                FROM winner_claims c JOIN participants p ON p.id=c.participant_id
+                JOIN giveaways g ON g.id=c.giveaway_id
+                WHERE c.status='pending' AND c.reminder_sent_at IS NULL
+                AND c.reminder_at<=CURRENT_TIMESTAMP""").fetchall()
+
+    def mark_claim_reminded(self, claim_id):
+        with self.connect() as con:
+            cur = con.execute("UPDATE winner_claims SET reminder_sent_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' AND reminder_sent_at IS NULL", (claim_id,))
+            return cur.rowcount == 1
+
+    def expire_claims(self):
+        with self.connect() as con:
+            cur = con.execute("""UPDATE winner_claims SET status='expired'
+                WHERE status='pending' AND deadline_at<=CURRENT_TIMESTAMP""")
+            return cur.rowcount
+
+    def promote_backup_winner(self, giveaway_id, actor_id, reason="Срок подтверждения истёк"):
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            expired = con.execute("""SELECT w.place,w.participant_id,c.id AS claim_id
+                FROM winners w JOIN winner_claims c ON c.giveaway_id=w.giveaway_id AND c.participant_id=w.participant_id
+                WHERE w.giveaway_id=? AND c.status='expired' ORDER BY w.place LIMIT 1""", (giveaway_id,)).fetchone()
+            if not expired:
+                return None, "no_expired_claim"
+            reserve = con.execute("""SELECT id,participant_id,reserve_place FROM backup_winners
+                WHERE giveaway_id=? AND status='available' ORDER BY reserve_place LIMIT 1""", (giveaway_id,)).fetchone()
+            if not reserve:
+                return None, "no_reserve"
+            old_id, new_id = int(expired["participant_id"]), int(reserve["participant_id"])
+            con.execute("UPDATE winner_claims SET status='replaced' WHERE id=?", (expired["claim_id"],))
+            con.execute("UPDATE winners SET participant_id=?,selected_at=CURRENT_TIMESTAMP WHERE giveaway_id=? AND place=?",
+                        (new_id, giveaway_id, expired["place"]))
+            con.execute("UPDATE backup_winners SET status='promoted' WHERE id=?", (reserve["id"],))
+            con.execute("""INSERT INTO winner_claims(giveaway_id,participant_id,deadline_at,reminder_at)
+                SELECT ?,?,datetime('now','+' || confirmation_hours || ' hours'),
+                       datetime('now','+' || MAX(1,confirmation_hours/2) || ' hours')
+                FROM giveaways WHERE id=?""", (giveaway_id, new_id, giveaway_id))
+            con.execute("INSERT INTO audit_log(actor_id,action,details) VALUES(?,?,?)",
+                        (int(actor_id), "backup_winner_promoted",
+                         f"giveaway={giveaway_id};place={expired['place']};old={old_id};new={new_id};reason={reason[:200]}"))
+            winner = con.execute("SELECT * FROM participants WHERE id=?", (new_id,)).fetchone()
+            return (dict(winner) | {"place": int(expired["place"])}, "promoted")
+
+    def add_appeal(self, giveaway_id, telegram_id, reason):
+        reason = str(reason or "").strip()
+        if not reason or len(reason) > 1500:
+            raise ValueError("Причина должна содержать от 1 до 1500 символов")
+        with self.connect() as con:
+            g = con.execute("SELECT id FROM giveaways WHERE id=?", (giveaway_id,)).fetchone()
+            participant = con.execute("SELECT id FROM participants WHERE giveaway_id=? AND telegram_id=?", (giveaway_id, telegram_id)).fetchone()
+            if not g or not participant:
+                return None, "not_participant"
+            existing = con.execute("SELECT id FROM giveaway_appeals WHERE giveaway_id=? AND telegram_id=? AND status='open' ORDER BY id DESC LIMIT 1", (giveaway_id, telegram_id)).fetchone()
+            if existing:
+                return int(existing["id"]), "already_open"
+            cur = con.execute("INSERT INTO giveaway_appeals(giveaway_id,telegram_id,reason) VALUES(?,?,?)",
+                              (giveaway_id, telegram_id, reason))
+            return cur.lastrowid, "created"
+
+    def list_appeals(self, status="open", limit=30):
+        with self.connect() as con:
+            return con.execute("""SELECT a.*,u.username,u.display_name FROM giveaway_appeals a
+                LEFT JOIN users u ON u.telegram_id=a.telegram_id
+                WHERE a.status=? ORDER BY a.created_at LIMIT ?""", (status, max(1,min(100,int(limit))))).fetchall()
+
+    def resolve_appeal(self, appeal_id, admin_id, resolution, rejected=False):
+        resolution = str(resolution or "").strip()
+        if not resolution or len(resolution) > 1000:
+            raise ValueError("Комментарий решения должен содержать от 1 до 1000 символов")
+        status = "rejected" if rejected else "reviewed"
+        with self.connect() as con:
+            cur = con.execute("""UPDATE giveaway_appeals SET status=?,admin_id=?,resolution=?,resolved_at=CURRENT_TIMESTAMP
+                WHERE id=? AND status='open'""", (status, admin_id, resolution, appeal_id))
+            if cur.rowcount:
+                con.execute("INSERT INTO audit_log(actor_id,action,details) VALUES(?,?,?)",
+                            (admin_id, "appeal_resolved", f"appeal={appeal_id};status={status}"))
+                return con.execute("SELECT * FROM giveaway_appeals WHERE id=?", (appeal_id,)).fetchone()
+            return None
 
     def enqueue_channel_message(self, giveaway_id, chat_id, event_key, message):
         with self.connect() as con:
