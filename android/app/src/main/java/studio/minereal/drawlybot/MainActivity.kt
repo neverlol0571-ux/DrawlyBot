@@ -65,13 +65,18 @@ class MainActivity : ComponentActivity() {
         Thread({
             val database = File(cacheDir, "drawlybot_backup.sqlite3")
             val archive = File(cacheDir, "drawlybot_backup.drb")
+            database.delete()
+            archive.delete()
             try {
                 require(password.length >= 10) { "Пароль резервной копии должен содержать минимум 10 символов" }
                 backupRuntime().callAttr("app_backup_to", database.absolutePath)
                 val values = collectFullBackupSettings()
                 DrawlyBackup.encrypt(database, values, archive, password)
-                contentResolver.openOutputStream(destination)?.use { output -> archive.inputStream().use { it.copyTo(output) } }
-                    ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                require(archive.isFile && archive.length() > 32) { "Архив резервной копии не создан" }
+                contentResolver.openOutputStream(destination, "wt")?.use { output ->
+                    archive.inputStream().buffered().use { it.copyTo(output) }
+                    output.flush()
+                } ?: throw IllegalStateException("Не удалось открыть файл для записи")
                 runOnUiThread { Toast.makeText(this, "Зашифрованная копия базы и настроек сохранена", Toast.LENGTH_LONG).show() }
             } catch (error: Exception) {
                 runOnUiThread { Toast.makeText(this, "Ошибка резервного копирования: ${error.message}", Toast.LENGTH_LONG).show() }
@@ -79,10 +84,33 @@ class MainActivity : ComponentActivity() {
         }, "DrawlyBotBackupExport").start()
     }
 
+    private fun prepareBotForRestore() {
+        val state = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
+        state.edit().putString("status", "Подготовка восстановления…").apply()
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, BotService::class.java).setAction(BotService.ACTION_PREPARE_RESTORE)
+        )
+        val deadline = System.currentTimeMillis() + 25_000L
+        while (System.currentTimeMillis() < deadline) {
+            val serviceStatus = state.getString("status", "").orEmpty()
+            val runtimeStatus = if (Python.isStarted()) {
+                try {
+                    Python.getInstance().getModule("drawlybot.android_runtime").callAttr("runtime_status").toString()
+                } catch (_: Exception) { "stopped" }
+            } else "stopped"
+            if (serviceStatus == "Остановлен для восстановления" && runtimeStatus == "stopped") return
+            Thread.sleep(400)
+        }
+        throw IllegalStateException("Не удалось безопасно остановить бота и облачную синхронизацию. База не изменена.")
+    }
+
     private fun importDatabaseBackup(source: Uri, password: String) {
         Thread({
             val encrypted = File(cacheDir, "drawlybot_restore.drb")
             val database = File(cacheDir, "drawlybot_restore.sqlite3")
+            encrypted.delete()
+            database.delete()
             try {
                 require(password.length >= 10) { "Введи пароль резервной копии (минимум 10 символов)" }
                 contentResolver.openInputStream(source)?.use { input -> encrypted.outputStream().use { input.copyTo(it) } }
@@ -90,6 +118,7 @@ class MainActivity : ComponentActivity() {
                 val restored = DrawlyBackup.decrypt(encrypted, database, password)
                 val databaseRestored = database.isFile && database.length() > 0
                 if (databaseRestored) {
+                    prepareBotForRestore()
                     backupRuntime().callAttr("app_restore_from", database.absolutePath)
                 }
                 val settingsRestored = restoreFullBackupSettings(restored)
@@ -475,18 +504,33 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(backupPassword, { backupPassword = it }, label = { Text("Пароль резервной копии (от 10 символов)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = {
-                                        if (backupPassword.length < 10) message = "Задай пароль минимум из 10 символов"
-                                        else backupExporter.launch("DrawlyBot-full-backup.drb")
+                                        if (backupPassword.length < 10) {
+                                            message = "Задай пароль минимум из 10 символов"
+                                        } else {
+                                            backupPasswordForAction = backupPassword
+                                            message = "Выбери место сохранения зашифрованного бэкапа"
+                                            try {
+                                                backupExporter.launch("DrawlyBot-full-backup.drb")
+                                            } catch (error: Exception) {
+                                                message = "Не удалось открыть сохранение: ${error.message}"
+                                            }
+                                        }
                                     }, modifier = Modifier.weight(1f)) { Text("Создать бэкап") }
                                     OutlinedButton(onClick = {
                                         if (backupPassword.length < 10) {
                                             message = "Введи пароль резервной копии (минимум 10 символов)"
                                         } else {
-                                            backupImporter.launch(arrayOf("application/octet-stream", "*/*"))
+                                            backupPasswordForAction = backupPassword
+                                            message = "Выбери файл резервной копии DrawlyBot"
+                                            try {
+                                                backupImporter.launch(arrayOf("*/*"))
+                                            } catch (error: Exception) {
+                                                message = "Не удалось открыть выбор файла: ${error.message}"
+                                            }
                                         }
-                                    }, modifier = Modifier.weight(1f)) { Text("Восстановить всё") }
-                                }
-                                Text("Бэкап включает базу, настройки, токен, ID администраторов, ключ облака, локальные файлы и дополнительные базы. Локальный ID устройства создаётся заново при переносе, чтобы телефоны не конфликтовали. Пароль не теряй.", style = MaterialTheme.typography.bodySmall)
+                                    }, modifier = Modifier.weight(1f)) { Text("Загрузить бэкап") }
+                                 }
+                                 Text("Бэкап включает базу, настройки, токен, ID администраторов, ключ облака, локальные файлы и дополнительные базы. Локальный ID устройства создаётся заново при переносе, чтобы телефоны не конфликтовали. Пароль не теряй.", style = MaterialTheme.typography.bodySmall)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Text(if (cloudEnabled) "Облако включено" else "Работа локально", modifier = Modifier.weight(1f))
                                     Switch(checked = cloudEnabled, onCheckedChange = { enabled ->
