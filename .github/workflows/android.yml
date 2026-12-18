@@ -93,6 +93,9 @@ jobs:
         shell: bash
         run: set -o pipefail; gradle --no-daemon :app:assembleDebug 2>&1 | tee android-build-output.log
         working-directory: android
+      - name: Assemble companion log viewer debug APK
+        run: gradle --no-daemon :logviewer:assembleDebug
+        working-directory: android
       - name: Verify debug APK
         shell: bash
         run: |
@@ -103,6 +106,13 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           echo "Application ID: $(grep -o 'applicationId = "[^"]*"' android/app/build.gradle.kts | head -n1)"
           sha256sum "$APK"
+      - name: Upload companion log viewer debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawlyBot-Logs-debug
+          path: android/logviewer/build/outputs/apk/debug/logviewer-debug.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Prepare persistent release keystore
         if: steps.signing.outputs.ready == 'true'
         shell: bash
@@ -121,7 +131,7 @@ jobs:
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
           DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
           DRAWLYBOT_KEY_PASSWORD: ${{ env.DRAWLYBOT_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleRelease
+        run: gradle --no-daemon :app:assembleRelease :logviewer:assembleRelease
         working-directory: android
       - name: Verify signed release APK
         if: steps.signing.outputs.ready == 'true'
@@ -137,6 +147,14 @@ jobs:
         with:
           name: DrawlyBot-release
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload signed companion APK
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawlyBot-Logs-release
+          path: android/logviewer/build/outputs/apk/release/logviewer-release.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload Android build log
