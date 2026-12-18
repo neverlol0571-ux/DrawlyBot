@@ -59,7 +59,7 @@ class DrawlyBot:
         kb.row("📋 Статистика", "🔒 Закрыть набор")
         kb.row("🏆 Подвести итоги")
         kb.row("📢 Рассылка", "📄 Экспорт участников")
-        kb.row("⏰ Автозакрытие по МСК")
+        kb.row("⏰ Автозакрытие по МСК", "⚖️ Апелляции")
         return kb
 
     def _register_handlers(self):
@@ -275,6 +275,131 @@ class DrawlyBot:
             if self._admin_only(message):
                 self._moderate_username(message, banned=False)
 
+
+        @self.bot.message_handler(commands=["appeal"])
+        def participant_appeal(message):
+            parts = (message.text or "").split(maxsplit=2)
+            if len(parts) < 3 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /appeal ID розыгрыша причина обращения")
+                return
+            try:
+                appeal_id, status = self.db.add_appeal(int(parts[1]), message.from_user.id, parts[2])
+            except ValueError as exc:
+                self.bot.reply_to(message, str(exc))
+                return
+            if status == "not_participant":
+                self.bot.reply_to(message, "Обращение доступно участникам указанного розыгрыша.")
+            elif status == "already_open":
+                self.bot.reply_to(message, f"У тебя уже есть открытое обращение №{appeal_id} по этому розыгрышу.")
+            else:
+                self.bot.reply_to(message, f"✅ Обращение №{appeal_id} принято. Администратор рассмотрит его.")
+                self.db.log(message.from_user.id, "appeal_created", f"{appeal_id}:{parts[1]}")
+
+        @self.bot.message_handler(commands=["confirm"])
+        def confirm_winner(message):
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /confirm ID розыгрыша")
+                return
+            if self.db.confirm_winner(int(parts[1]), message.from_user.id):
+                self.bot.reply_to(message, "🎉 Подтверждение получено! Организатор увидит, что ты откликнулся.")
+            else:
+                self.bot.reply_to(message, "Не удалось подтвердить выигрыш: проверь ID, статус победителя и срок подтверждения.")
+
+        @self.bot.message_handler(commands=["appeals"])
+        def appeals_command(message):
+            if self._admin_only(message):
+                self._send_appeals(message.chat.id)
+
+        @self.bot.message_handler(commands=["resolve", "reject"])
+        def resolve_appeal_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=2)
+            if len(parts) < 3 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /resolve ID комментарий или /reject ID причина")
+                return
+            try:
+                row = self.db.resolve_appeal(int(parts[1]), message.from_user.id, parts[2],
+                                             rejected=(parts[0].split("@")[0] == "/reject"))
+            except ValueError as exc:
+                self.bot.reply_to(message, str(exc))
+                return
+            if not row:
+                self.bot.reply_to(message, "Открытое обращение с таким ID не найдено.")
+                return
+            try:
+                self.bot.send_message(row["telegram_id"],
+                    f"📨 По твоему обращению №{row['id']} принято решение: "
+                    f"{'отклонено' if row['status']=='rejected' else 'рассмотрено'}.\n"
+                    f"Комментарий: {html.escape(row['resolution'])}")
+            except Exception:
+                pass
+            self.bot.reply_to(message, f"✅ Обращение №{row['id']} закрыто.")
+            self.db.log(message.from_user.id, "appeal_resolved", str(row["id"]))
+
+        @self.bot.message_handler(commands=["reserves"])
+        def reserves_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /reserves ID")
+                return
+            rows = self.db.backup_winner_rows(int(parts[1]))
+            if not rows:
+                self.bot.reply_to(message, "Резервных победителей нет.")
+                return
+            lines = [f"🧩 <b>Резервные победители розыгрыша #{parts[1]}</b>"]
+            for row in rows:
+                label = "@" + html.escape(row["username"]) if row["username"] else html.escape(row["display_name"])
+                lines.append(f"{row['reserve_place']}. {label} · №{row['entry_number']} · {row['status']}")
+            self.bot.reply_to(message, "\n".join(lines))
+
+        @self.bot.message_handler(commands=["deadline"])
+        def deadline_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split()
+            if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+                self.bot.reply_to(message, "Формат: /deadline ID часы (от 1 до 720)")
+                return
+            hours = int(parts[2])
+            if not 1 <= hours <= 720 or not self.db.set_confirmation_hours(int(parts[1]), hours):
+                self.bot.reply_to(message, "Не удалось изменить срок. Проверь ID и укажи от 1 до 720 часов.")
+                return
+            self.db.log(message.from_user.id, "winner_deadline_changed", f"{parts[1]}:{hours}")
+            self.bot.reply_to(message, f"⏰ Срок подтверждения для розыгрыша #{parts[1]} установлен: {hours} ч.")
+
+        @self.bot.message_handler(commands=["nextwinner"])
+        def next_winner_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /nextwinner ID")
+                return
+            winner, status = self.db.promote_backup_winner(int(parts[1]), message.from_user.id)
+            if status == "no_expired_claim":
+                self.bot.reply_to(message, "Срок подтверждения текущего победителя ещё не истёк либо он уже подтвердил выигрыш.")
+                return
+            if status == "no_reserve":
+                self.bot.reply_to(message, "Резервных кандидатов больше нет.")
+                return
+            giveaway = self.db.get_giveaway_by_id(int(parts[1]))
+            organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
+            label = "@" + winner["username"] if winner["username"] else winner["display_name"]
+            contact = self.contact_url() or f"tg://user?id={organizer_id}"
+            try:
+                self.bot.send_message(winner["telegram_id"],
+                    f"🎉 Ты выбран(а) следующим победителем розыгрыша «{html.escape(giveaway['title'])}»!\n"
+                    f"Свяжись с организатором: {contact}\n"
+                    f"Подтверди получение командой /confirm {parts[1]}")
+            except Exception:
+                pass
+            self.bot.reply_to(message, f"✅ Резервный кандидат назначен победителем: {html.escape(str(label))}, место {winner['place']}.")
+            self.db.log(message.from_user.id, "backup_winner_notified", f"{parts[1]}:{winner['telegram_id']}")
+
         @self.bot.message_handler(commands=["id"])
         def show_telegram_id(message):
             self.bot.reply_to(message, f"Твой Telegram ID: <code>{message.from_user.id}</code>")
@@ -317,10 +442,31 @@ class DrawlyBot:
         def collect_broadcast_item(message):
             self._collect_broadcast_item(message)
 
+        @self.bot.message_handler(func=lambda m: m.text == "⚖️ Апелляции")
+        def appeals_button(message):
+            if self._admin_only(message):
+                self._send_appeals(message.chat.id)
+
         @self.bot.message_handler(func=lambda m: m.text == "📄 Экспорт участников")
         def export_button(message):
             if self._admin_only(message):
                 self._export_latest(message.chat.id)
+
+
+    def _send_appeals(self, chat_id):
+        rows = self.db.list_appeals("open", 30)
+        if not rows:
+            self.bot.send_message(chat_id, "✅ Открытых обращений нет.")
+            return
+        lines = ["⚖️ <b>Открытые обращения</b>"]
+        for row in rows:
+            user = "@" + html.escape(row["username"]) if row["username"] else str(row["telegram_id"])
+            lines.append(
+                f"\n<b>#{row['id']} · розыгрыш #{row['giveaway_id']}</b> · {user}\n"
+                f"{html.escape(row['reason'][:500])}\n"
+                f"Ответ: /resolve {row['id']} текст или /reject {row['id']} причина"
+            )
+        self.bot.send_message(chat_id, "\n".join(lines))
 
     def _moderate_username(self, message, banned):
         parts = (message.text or "").split()
@@ -710,9 +856,13 @@ class DrawlyBot:
             return
         self.db.log(message.from_user.id, "close_giveaway", str(giveaway["id"]))
         count = self.db.participant_count(giveaway["id"])
+        snapshot = self.db.snapshot_info(giveaway["id"]) or {}
+        fingerprint = str(snapshot.get("participant_snapshot_hash") or "")[:16]
         self.bot.send_message(message.chat.id,
             f"🔒 Набор закрыт: <b>{html.escape(giveaway['title'])}</b>\n"
-            f"Участников: {count}. Теперь можно нажать «Подвести итоги».")
+            f"Участников зафиксировано: <b>{count}</b>.\n"
+            f"Хеш снимка: <code>{fingerprint or 'недоступен'}</code>.\n"
+            "Состав участников больше не изменится. Теперь можно нажать «Подвести итоги».")
 
     def _draw_latest(self, message, giveaway_id=None):
         giveaway = self.db.latest(["closed"]) if giveaway_id is None else self.db.get_giveaway_by_id(giveaway_id)
@@ -743,7 +893,11 @@ class DrawlyBot:
                 except Exception:
                     pass
                 return
-            selected = choose_winners(participants, min(winner_count, len(participants)))
+            selected_count = min(winner_count, len(participants))
+            total_count = min(len(participants), selected_count + 5)
+            drawn = choose_winners(participants, total_count)
+            selected = drawn[:selected_count]
+            reserve = drawn[selected_count:]
             winner_lines = []
             for place, participant in enumerate(selected, 1):
                 display = participant["username"]
@@ -769,14 +923,25 @@ class DrawlyBot:
             organizer_username = giveaway["organizer_username"]
             contact = f"https://t.me/{organizer_username}" if organizer_username else f"tg://user?id={organizer_id}"
             personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
-            personal += f"Свяжись с организатором: {contact}"
+            personal += f"Свяжись с организатором: {contact}\n"
+            personal += f"Подтверди получение в течение {int(giveaway['confirmation_hours'] or 48)} ч. командой /confirm {giveaway_id}."
             rows = self.db.finish_with_winners(
                 giveaway_id, [p["id"] for p in selected],
                 public_chat_ids=public_channels,
                 public_message=announcement if public_channels else None,
                 winner_message=personal,
+                reserve_ids=[p["id"] for p in reserve],
+                confirmation_hours=int(giveaway["confirmation_hours"] or 48),
             )
             admin_notice = announcement
+            admin_notice += f"\n\n⏰ Победителям нужно подтвердить выигрыш в течение {int(giveaway['confirmation_hours'] or 48)} ч. Команда: /confirm {giveaway_id}."
+            if reserve:
+                reserve_lines = []
+                for index, person in enumerate(reserve, 1):
+                    label = "@" + html.escape(person["username"]) if person["username"] else html.escape(person["display_name"])
+                    reserve_lines.append(f"{index}. {label} · билет №{person['entry_number']}")
+                admin_notice += "\n\n🧩 <b>Резерв:</b>\n" + "\n".join(reserve_lines)
+                admin_notice += f"\nПри истечении срока можно назначить следующего: /nextwinner {giveaway_id}"
             if not public_channels:
                 admin_notice += "\n\n⚠️ Каналы итогов не настроены. Добавь ID каналов в приложении."
             try:
@@ -1016,10 +1181,29 @@ class DrawlyBot:
                         giveaway["id"], channel, f"reminder_{due_mark}", text
                     )
 
+
+    def _process_winner_claims(self):
+        expired = self.db.expire_claims()
+        if expired:
+            self.db.log(0, "winner_claims_expired", str(expired))
+        for claim in self.db.pending_claim_reminders():
+            try:
+                self.bot.send_message(
+                    claim["telegram_id"],
+                    f"⏰ Напоминание: подтверди получение выигрыша в розыгрыше "
+                    f"«{html.escape(claim['title'])}». Команда: /confirm {claim['giveaway_id']}."
+                )
+            except Exception as exc:
+                self.db.log(0, "winner_claim_reminder_error",
+                            f"{claim['giveaway_id']}:{claim['telegram_id']}:{type(exc).__name__}")
+            finally:
+                self.db.mark_claim_reminded(claim["id"])
+
     def _draw_scheduler(self):
         while not self._stop_event.is_set():
             try:
                 self._scheduled_close_tick()
+                self._process_winner_claims()
                 for giveaway in self.db.due_draws():
                     if self._stop_event.is_set():
                         break
