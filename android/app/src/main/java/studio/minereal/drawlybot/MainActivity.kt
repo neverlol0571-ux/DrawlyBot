@@ -289,7 +289,9 @@ class MainActivity : ComponentActivity() {
                 var participationMode by remember { mutableIntStateOf(1) }
                 var requiredChannels by remember { mutableStateOf("") }
                 var organizerIsDeveloper by remember { mutableStateOf(true) }
-                var closeAt by remember { mutableStateOf("") }
+                var scheduleYear by remember { mutableStateOf("") }
+                var scheduleDayMonth by remember { mutableStateOf("") }
+                var scheduleTime by remember { mutableStateOf("") }
                 var scheduleGiveawayId by remember { mutableStateOf("") }
                 var broadcastText by remember { mutableStateOf("") }
                 var attachments by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -442,14 +444,31 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(), singleLine = true
                                 )
                                 OutlinedTextField(
-                                    closeAt, { closeAt = it },
-                                    label = { Text("Закрыть по Москве: ГГГГ-ММ-ДД ЧЧ:ММ") },
+                                    scheduleYear, { scheduleYear = it.filter(Char::isDigit).take(4) },
+                                    label = { Text("Год закрытия — например 2026") },
                                     modifier = Modifier.fillMaxWidth(), singleLine = true
                                 )
-                                Button(enabled = !busy && scheduleGiveawayId.isNotBlank() && closeAt.isNotBlank(), onClick = {
-                                    runtimeCall("app_schedule_close", scheduleGiveawayId.toIntOrNull() ?: 0, closeAt) {
+                                OutlinedTextField(
+                                    scheduleDayMonth, { scheduleDayMonth = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) },
+                                    label = { Text("Число и месяц — ДД.ММ, например 20.12") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                                )
+                                OutlinedTextField(
+                                    scheduleTime, { scheduleTime = it.filter { ch -> ch.isDigit() || ch == ':' }.take(5) },
+                                    label = { Text("Время по Москве — ЧЧ:ММ, например 19:30") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                                )
+                                Text("Порядок: ID розыгрыша → год → число и месяц → время. Всё вводится отдельно.", style = MaterialTheme.typography.bodySmall)
+                                Button(enabled = !busy && scheduleGiveawayId.isNotBlank() && scheduleYear.length == 4 && scheduleDayMonth.length == 5 && scheduleTime.length == 5, onClick = {
+                                    runtimeCall("app_schedule_close", scheduleGiveawayId.toIntOrNull() ?: 0, scheduleYear, scheduleDayMonth, scheduleTime) {
                                         message = it
-                                        if (!it.startsWith("ОШИБКА:")) { closeAt = ""; refreshGiveaways() }
+                                        if (!it.startsWith("ОШИБКА:")) {
+                                            scheduleGiveawayId = ""
+                                            scheduleYear = ""
+                                            scheduleDayMonth = ""
+                                            scheduleTime = ""
+                                            refreshGiveaways()
+                                        }
                                     }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Назначить автозакрытие") }
                                 if (giveaways.isEmpty()) Text("Нажми «Обновить», чтобы загрузить список.")
