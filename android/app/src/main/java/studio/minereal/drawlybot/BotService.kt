@@ -55,7 +55,7 @@ class BotService : Service() {
         val cloudActive = cloudEnabled() && key.isNotBlank()
         when (intent?.action) {
             ACTION_DISCONNECT_CLOUD -> {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("cloud_sync_enabled", false).apply()
+                securePrefs().edit().putBoolean("cloud_sync_enabled", false).apply()
                 cloudStop.set(true)
                 cloudLeader = false
                 publishStatus(if (Python.isStarted()) "Работает локально · облако отключено" else "Остановлен · локальный режим")
@@ -118,7 +118,7 @@ class BotService : Service() {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
-    private fun cloudEnabled(): Boolean = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("cloud_sync_enabled", false)
+    private fun cloudEnabled(): Boolean = try { securePrefs().getBoolean("cloud_sync_enabled", false) } catch (_: Exception) { false }
 
     private fun cloudKey(): String = try {
         securePrefs().getString("cloud_control_key", "").orEmpty().trim()
