@@ -79,12 +79,15 @@ class BotService : Service() {
                 }
             }
             ACTION_START -> {
-                // Telegram runtime is primary. Cloud sync is optional and must never block local startup.
-                startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
-                publishStatus("Подключаем Telegram…")
-                startPythonBot { started, _ ->
-                    // Connect cloud only after the local runtime and its database are ready.
-                    if (started && key.isNotBlank()) startCloudControl(key)
+                if (key.isNotBlank()) {
+                    // With cloud enabled, start through the shared command queue so both devices agree.
+                    startForeground(NOTIFICATION_ID, notification("Передаём команду запуска…"))
+                    startCloudControl(key)
+                    requestCloudCommand(key, "start")
+                } else {
+                    startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
+                    publishStatus("Подключаем Telegram…")
+                    startPythonBot()
                 }
             }
             else -> {
@@ -389,14 +392,28 @@ class BotService : Service() {
                                     .put("success", outcome.first)
                                     .put("result", JSONObject().put("message", outcome.second)))
                                 publishStatus(if (outcome.first) "Облачная команда выполнена: $action" else "Ошибка команды $action: ${outcome.second}")
+                            } else if (desired == "running") {
+                                // Recover the bot if the lease/network was lost after a prior start command.
+                                val actualState = try {
+                                    if (Python.isStarted()) Python.getInstance()
+                                        .getModule("drawlybot.android_runtime")
+                                        .callAttr("runtime_status").toString()
+                                    else "stopped"
+                                } catch (_: Exception) { "stopped" }
+                                if (actualState != "running") {
+                                    val recovered = awaitStartPythonBot()
+                                    publishStatus(if (recovered.first) "Бот восстановлен после потери связи" else "Не удалось восстановить бота: ${recovered.second}")
+                                }
                             }
                         }
                         consecutiveFailures = 0
                     } catch (error: Exception) {
                         val detail = error.message ?: "нет сети"
+                        // HTTP 400 can be a recoverable RPC/input error; only explicit auth failures
+                        // should disable cloud sync and be presented as an invalid key.
                         val unauthorized = detail.contains("unauthorized", ignoreCase = true) ||
                             detail.contains("Cloud API 401", ignoreCase = true) ||
-                            detail.contains("Cloud API 400", ignoreCase = true)
+                            detail.contains("Cloud API 403", ignoreCase = true)
                         if (unauthorized) {
                             // Invalid/missing cloud authorization disables sync only; keep the local bot running.
                             cloudLeader = false
