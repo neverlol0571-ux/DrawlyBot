@@ -488,7 +488,7 @@ class DrawlyBot:
             remaining_seconds = max(0, int((local_dt - datetime.now(timezone(timedelta(hours=3)))).total_seconds()))
             days, remainder = divmod(remaining_seconds, 86400)
             hours, remainder = divmod(remainder, 3600)
-            minutes = remainder // 60
+            minutes = (remainder + 59) // 60
             if days:
                 remaining_text = f"{days} дн. {hours} ч. {minutes} мин."
             elif hours:
@@ -864,10 +864,11 @@ class DrawlyBot:
             # dump every earlier reminder into the channel at once.
             due_mark = min((mark for mark in reminder_marks if remaining <= mark * 60), default=None)
             if due_mark is not None and self.db.mark_close_reminder_sent(giveaway["id"], due_mark):
+                remaining_minutes = max(1, int((remaining + 59) // 60))
                 text = (
                     f"⏰ <b>Скоро закрытие набора!</b>\n"
                     f"🎁 <b>{html.escape(giveaway['title'])}</b>\n"
-                    f"До закрытия осталось примерно <b>{due_mark} мин.</b>"
+                    f"До закрытия осталось примерно <b>{remaining_minutes} мин.</b>"
                 )
                 for channel in channels:
                     self.db.enqueue_channel_message(
