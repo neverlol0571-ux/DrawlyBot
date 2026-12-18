@@ -27,6 +27,7 @@ class BotService : Service() {
         const val ACTION_STATUS = "studio.minereal.drawlybot.STATUS"
         const val ACTION_RESTART = "studio.minereal.drawlybot.RESTART"
         const val ACTION_CONNECT_CLOUD = "studio.minereal.drawlybot.CONNECT_CLOUD"
+        const val ACTION_DISCONNECT_CLOUD = "studio.minereal.drawlybot.DISCONNECT_CLOUD"
         const val PREFS = "drawlybot_secure"
         private const val CHANNEL_ID = "drawlybot_runtime"
         private const val NOTIFICATION_ID = 41
@@ -51,13 +52,22 @@ class BotService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val key = cloudKey()
+        val cloudActive = cloudEnabled() && key.isNotBlank()
         when (intent?.action) {
+            ACTION_DISCONNECT_CLOUD -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("cloud_sync_enabled", false).apply()
+                cloudStop.set(true)
+                cloudLeader = false
+                publishStatus(if (Python.isStarted()) "Работает локально · облако отключено" else "Остановлен · локальный режим")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             ACTION_CONNECT_CLOUD -> {
                 startForeground(NOTIFICATION_ID, notification("Подключаем облачную синхронизацию…"))
                 startCloudControl(key)
             }
             ACTION_STOP -> {
-                if (key.isNotBlank()) {
+                if (cloudActive) {
                     startForeground(NOTIFICATION_ID, notification("Передаём команду остановки…"))
                     startCloudControl(key)
                     requestCloudCommand(key, "stop")
@@ -69,7 +79,7 @@ class BotService : Service() {
                 }
             }
             ACTION_RESTART -> {
-                if (key.isNotBlank()) {
+                if (cloudActive) {
                     startForeground(NOTIFICATION_ID, notification("Передаём команду перезапуска…"))
                     startCloudControl(key)
                     requestCloudCommand(key, "restart")
@@ -79,7 +89,7 @@ class BotService : Service() {
                 }
             }
             ACTION_START -> {
-                if (key.isNotBlank()) {
+                if (cloudActive) {
                     // With cloud enabled, start through the shared command queue so both devices agree.
                     startForeground(NOTIFICATION_ID, notification("Передаём команду запуска…"))
                     startCloudControl(key)
@@ -92,7 +102,7 @@ class BotService : Service() {
             }
             else -> {
                 startForeground(NOTIFICATION_ID, notification("Восстанавливаем DrawlyBot…"))
-                if (key.isNotBlank()) {
+                if (cloudActive) {
                     startCloudControl(key)
                 } else {
                     startPythonBot()
@@ -108,6 +118,8 @@ class BotService : Service() {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
+
+    private fun cloudEnabled(): Boolean = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("cloud_sync_enabled", false)
 
     private fun cloudKey(): String = try {
         securePrefs().getString("cloud_control_key", "").orEmpty().trim()
@@ -152,7 +164,7 @@ class BotService : Service() {
                             publishStatus(failure!!)
                         } else {
                             val display = when {
-                                state == "running" && cloudKey().isNotBlank() && cloudStop.get() -> "Работает · локально, облако отключено"
+                                state == "running" && cloudEnabled() && cloudKey().isNotBlank() && cloudStop.get() -> "Работает · локально, облако отключено"
                                 state == "running" && cloudKey().isNotBlank() && cloudLeader -> "Работает · облачный ведущий"
                                 state == "running" && cloudKey().isNotBlank() -> "Работает · облако подключено"
                                 state == "stopped" && cloudKey().isNotBlank() -> "Облачный режим · бот остановлен"
@@ -161,7 +173,7 @@ class BotService : Service() {
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification(display))
                             publishStatus(display, stats)
-                            if (state.startsWith("error:") || (state == "stopped" && cloudKey().isBlank())) {
+                            if (state.startsWith("error:") || (state == "stopped" && (!cloudEnabled() || cloudKey().isBlank()))) {
                                 stopForeground(STOP_FOREGROUND_REMOVE)
                                 stopSelf()
                                 return@post
@@ -438,6 +450,7 @@ class BotService : Service() {
     }
 
     private fun publishStatus(status: String, stats: String? = null) {
+        DrawlyLogStore.append(this, status)
         val state = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
         val snapshot = stats ?: state.getString("stats", "{}").orEmpty()
         state.edit().putString("status", status).putString("stats", snapshot).apply()
