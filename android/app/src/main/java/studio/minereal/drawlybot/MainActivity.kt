@@ -238,25 +238,25 @@ class MainActivity : ComponentActivity() {
                                     Metric("Розыгрыши", metrics.optInt("giveaways"))
                                     Metric("Регистрации", metrics.optInt("entries"))
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
-                                        val d = developer.toLongOrNull(); val c = client.toLongOrNull()
-                                        if (token.isBlank() || d == null || c == null || d <= 0 || c <= 0 || d == c) {
-                                            message = "Проверь токен и два разных числовых Telegram ID"
-                                        } else {
-                                            prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).putString("cloud_control_key", cloudKey.trim()).apply()
-                                            ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START))
-                                            status = "Подключаем Telegram…"
-                                        }
-                                    }, modifier = Modifier.weight(1f)) { Text("Запустить") }
+                                Button(onClick = {
+                                    val d = developer.toLongOrNull(); val c = client.toLongOrNull()
+                                    if (token.isBlank() || d == null || c == null || d <= 0 || c <= 0 || d == c) {
+                                        message = "Проверь токен и два разных числовых Telegram ID"
+                                    } else {
+                                        prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).putString("cloud_control_key", cloudKey.trim()).apply()
+                                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START))
+                                        status = "Подключаем Telegram…"
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Запустить бота", maxLines = 1, softWrap = false) }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = {
                                         ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_STOP))
                                         status = "Остановка…"
-                                    }, modifier = Modifier.weight(1f)) { Text("Остановить") }
+                                    }, modifier = Modifier.weight(1f)) { Text("Остановить", maxLines = 1, softWrap = false) }
                                     OutlinedButton(onClick = {
                                         ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_RESTART))
                                         status = "Перезапуск…"
-                                    }, modifier = Modifier.weight(1f)) { Text("Перезапуск") }
+                                    }, modifier = Modifier.weight(1f)) { Text("Перезапуск", maxLines = 1, softWrap = false) }
                                 }
                             }
                         }
