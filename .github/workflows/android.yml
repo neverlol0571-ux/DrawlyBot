@@ -91,7 +91,7 @@ jobs:
           gradle-version: "8.7"
       - name: Assemble debug APK
         shell: bash
-        run: set -o pipefail; gradle --no-daemon :app:assembleDebug 2>&1 | tee android-build-output.log
+        run: set -o pipefail; gradle --no-daemon :app:assembleDebug :developer:assembleDebug 2>&1 | tee android-build-output.log
         working-directory: android
       - name: Assemble companion log viewer debug APK
         run: gradle --no-daemon :logviewer:assembleDebug
@@ -106,6 +106,17 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           echo "Application ID: $(grep -o 'applicationId = "[^"]*"' android/app/build.gradle.kts | head -n1)"
           sha256sum "$APK"
+          DEV_APK="android/developer/build/outputs/apk/debug/developer-debug.apk"
+          test -s "$DEV_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$DEV_APK"
+          sha256sum "$DEV_APK"
+      - name: Upload developer debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawlyBot-Developer-debug
+          path: android/developer/build/outputs/apk/debug/developer-debug.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload companion log viewer debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -131,7 +142,7 @@ jobs:
           DRAWLYBOT_STORE_PASSWORD: ${{ env.DRAWLYBOT_STORE_PASSWORD }}
           DRAWLYBOT_KEY_ALIAS: ${{ env.DRAWLYBOT_KEY_ALIAS }}
           DRAWLYBOT_KEY_PASSWORD: ${{ env.DRAWLYBOT_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleRelease :logviewer:assembleRelease
+        run: gradle --no-daemon :app:assembleRelease :logviewer:assembleRelease :developer:assembleRelease
         working-directory: android
       - name: Verify signed release APK
         if: steps.signing.outputs.ready == 'true'
@@ -141,12 +152,24 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
+          DEV_APK="android/developer/build/outputs/apk/release/developer-release.apk"
+          test -s "$DEV_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$DEV_APK"
+          sha256sum "$DEV_APK"
       - name: Upload signed release APK
         if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: DrawlyBot-release
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload signed developer APK
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawlyBot-Developer-release
+          path: android/developer/build/outputs/apk/release/developer-release.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload signed companion APK
