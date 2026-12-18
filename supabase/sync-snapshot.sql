@@ -2,6 +2,17 @@
 -- The Edge Function calls this with the server-side service_role key after hashing
 -- and validating the shared control key against drawlybot.device_auth.
 
+create table if not exists drawlybot.user_moderation (
+  telegram_id bigint primary key,
+  username text,
+  display_name text not null default '',
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  blocked boolean not null default false,
+  banned boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+
 create or replace function public.drawlybot_sync_snapshot(
   p_action text,
   p_device_id text,
@@ -16,6 +27,7 @@ as $$
 declare
   v_g jsonb;
   v_p jsonb;
+  v_u jsonb;
   v_result jsonb;
 begin
   if not exists (
@@ -34,6 +46,14 @@ begin
       'participants', coalesce((
         select jsonb_agg(to_jsonb(p) order by p.giveaway_id, p.entry_number)
         from drawlybot.participants p
+      ), '[]'::jsonb),
+      'users', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'telegram_id',u.telegram_id,'username',u.username,
+          'display_name',u.display_name,'first_seen',u.first_seen,
+          'last_seen',u.last_seen,'blocked',u.blocked,'banned',u.banned
+        ) order by u.telegram_id)
+        from drawlybot.user_moderation u
       ), '[]'::jsonb)
     ) into v_result;
     return v_result;
@@ -103,10 +123,30 @@ begin
         entry_number=excluded.entry_number;
     end loop;
 
+    for v_u in
+      select value from jsonb_array_elements(coalesce(p_payload->'users','[]'::jsonb))
+    loop
+      insert into drawlybot.user_moderation(
+        telegram_id,username,display_name,first_seen,last_seen,blocked,banned,updated_at
+      ) values (
+        (v_u->>'telegram_id')::bigint,nullif(v_u->>'username',''),
+        coalesce(v_u->>'display_name',''),
+        coalesce(nullif(v_u->>'first_seen','')::timestamptz,now()),
+        coalesce(nullif(v_u->>'last_seen','')::timestamptz,now()),
+        coalesce((v_u->>'blocked')::boolean,false),
+        coalesce((v_u->>'banned')::boolean,false),now()
+      )
+      on conflict (telegram_id) do update set
+        username=excluded.username,display_name=excluded.display_name,
+        last_seen=greatest(drawlybot.user_moderation.last_seen,excluded.last_seen),
+        blocked=excluded.blocked,banned=excluded.banned,updated_at=now();
+    end loop;
+
     return jsonb_build_object(
       'ok', true,
       'giveaways', jsonb_array_length(coalesce(p_payload->'giveaways','[]'::jsonb)),
-      'participants', jsonb_array_length(coalesce(p_payload->'participants','[]'::jsonb))
+      'participants', jsonb_array_length(coalesce(p_payload->'participants','[]'::jsonb)),
+      'users', jsonb_array_length(coalesce(p_payload->'users','[]'::jsonb))
     );
   end if;
 
@@ -116,3 +156,7 @@ $$;
 
 revoke all on function public.drawlybot_sync_snapshot(text,text,jsonb,text) from public, anon, authenticated;
 grant execute on function public.drawlybot_sync_snapshot(text,text,jsonb,text) to service_role;
+
+
+revoke all on table drawlybot.user_moderation from public, anon, authenticated;
+grant select, insert, update on table drawlybot.user_moderation to service_role;
