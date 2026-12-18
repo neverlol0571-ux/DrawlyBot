@@ -86,7 +86,7 @@ class DrawlyBot:
                     for channel in required:
                         try:
                             membership = self.bot.get_chat_member(channel, user.id)
-                            if membership.status not in ("creator", "administrator", "member"):
+                            if membership.status not in ("creator", "administrator", "member") and not (membership.status == "restricted" and getattr(membership, "is_member", False)):
                                 missing.append(channel)
                         except Exception:
                             missing.append(channel)
