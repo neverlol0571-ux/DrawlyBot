@@ -191,7 +191,7 @@ def runtime_stats_json():
 
 
 
-def app_create_giveaway(title, winner_count, description=""):
+def app_create_giveaway(title, winner_count, description="", participation_mode=1, required_channels_json="[]", organizer_id=None):
     """Create a giveaway from the Android admin dashboard."""
     with _lock:
         instance = _instance
@@ -206,11 +206,43 @@ def app_create_giveaway(title, winner_count, description=""):
         raise ValueError("Число победителей должно быть от 1 до 100")
     if len(description) > 1000:
         raise ValueError("Описание не должно превышать 1000 символов")
-    giveaway_id, token = instance.db.create_giveaway(title, description, winner_count)
+    try:
+        required_channels = json.loads(str(required_channels_json or "[]"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Некорректный список каналов") from exc
+    participation_mode = int(participation_mode)
+    if participation_mode not in (1, 2):
+        raise ValueError("Выбери режим участия 1 или 2")
+    if participation_mode == 2 and not 1 <= len(required_channels) <= 10:
+        raise ValueError("Для второго режима нужно от 1 до 10 каналов")
+    if participation_mode == 1:
+        required_channels = []
+    normalized = []
+    for channel in required_channels:
+        item = str(channel).strip()
+        if item.startswith("https://t.me/"):
+            item = "@" + item.removeprefix("https://t.me/").strip("/").split("/")[0]
+        elif item.startswith("t.me/"):
+            item = "@" + item.removeprefix("t.me/").strip("/").split("/")[0]
+        if not (item.startswith("@") or item.lstrip("-").isdigit()):
+            raise ValueError("Используй публичные ссылки https://t.me/channel или @channel")
+        if item not in normalized:
+            normalized.append(item)
+    for channel in normalized:
+        try:
+            instance.bot.get_chat(channel)
+        except Exception as exc:
+            raise ValueError("Бот не видит канал " + channel + ". Добавь бота в канал и проверь ссылку.") from exc
+    organizer_id = int(organizer_id) if organizer_id is not None else int(instance.config.developer_id)
+    if organizer_id not in instance.config.admin_ids:
+        raise ValueError("Организатор должен быть одним из двух администраторов")
+    giveaway_id, token = instance.db.create_giveaway(
+        title, description, winner_count, participation_mode, normalized, organizer_id, None
+    )
     username = instance.bot.get_me().username
     link = f"https://t.me/{username}?start=g_{token}"
     instance.queue_open_announcement(giveaway_id, title, description, winner_count, link)
-    instance.db.log(instance.config.developer_id, "create_giveaway_android", str(giveaway_id))
+    instance.db.log(organizer_id, "create_giveaway_android", str(giveaway_id))
     return json.dumps({"id": giveaway_id, "title": title, "link": link}, ensure_ascii=False)
 
 
