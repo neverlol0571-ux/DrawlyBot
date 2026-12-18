@@ -13,7 +13,10 @@ CREATE TABLE IF NOT EXISTS giveaways (
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT,
  finished_at TEXT, draw_started_at TEXT, draw_due_at TEXT,
  draw_attempts INTEGER NOT NULL DEFAULT 0, draw_next_attempt_at TEXT, draw_last_error TEXT,
- scheduled_close_at TEXT, close_reminders_sent TEXT NOT NULL DEFAULT ''
+ scheduled_close_at TEXT, close_reminders_sent TEXT NOT NULL DEFAULT '',
+ participation_mode INTEGER NOT NULL DEFAULT 1,
+ required_channels_json TEXT NOT NULL DEFAULT '[]',
+ organizer_id INTEGER, organizer_username TEXT
 );
 CREATE TABLE IF NOT EXISTS participants (
  id INTEGER PRIMARY KEY AUTOINCREMENT, giveaway_id INTEGER NOT NULL REFERENCES giveaways(id),
@@ -90,6 +93,14 @@ class Database:
                 con.execute("ALTER TABLE giveaways ADD COLUMN scheduled_close_at TEXT")
             if "close_reminders_sent" not in cols:
                 con.execute("ALTER TABLE giveaways ADD COLUMN close_reminders_sent TEXT NOT NULL DEFAULT ''")
+            for column, definition in (
+                ("participation_mode", "INTEGER NOT NULL DEFAULT 1"),
+                ("required_channels_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("organizer_id", "INTEGER"),
+                ("organizer_username", "TEXT"),
+            ):
+                if column not in cols:
+                    con.execute(f"ALTER TABLE giveaways ADD COLUMN {column} {definition}")
             con.execute("""UPDATE giveaways
                 SET draw_due_at=datetime(COALESCE(draw_started_at,CURRENT_TIMESTAMP), '+300 seconds')
                 WHERE status='drawing' AND draw_due_at IS NULL""")
@@ -193,6 +204,7 @@ class Database:
                         "created_at", "closed_at", "finished_at", "draw_started_at",
                         "draw_due_at", "draw_attempts", "draw_next_attempt_at",
                         "draw_last_error", "scheduled_close_at", "close_reminders_sent",
+                        "participation_mode", "required_channels_json", "organizer_id", "organizer_username",
                     ]
                     values = [row.get(column) for column in columns]
                     con.execute(
@@ -321,11 +333,17 @@ class Database:
         with self.connect() as con:
             return con.execute("SELECT telegram_id FROM users WHERE blocked=0 ORDER BY first_seen").fetchall()
 
-    def create_giveaway(self, title, description="", winner_count=1):
+    def create_giveaway(self, title, description="", winner_count=1, participation_mode=1, required_channels=(), organizer_id=None, organizer_username=None):
+        import json
         token = secrets.token_urlsafe(9)
+        if participation_mode not in (1, 2):
+            raise ValueError("Неизвестный режим участия")
+        channels_json = json.dumps(list(required_channels or []), ensure_ascii=False)
         with self.connect() as con:
-            cur = con.execute("INSERT INTO giveaways(token,title,description,winner_count,status) VALUES(?,?,?,?,'open')",
-                              (token, title[:120], description[:1000], winner_count))
+            cur = con.execute(
+                "INSERT INTO giveaways(token,title,description,winner_count,status,participation_mode,required_channels_json,organizer_id,organizer_username) VALUES(?,?,?,?,'open',?,?,?,?)",
+                (token, title[:120], description[:1000], winner_count, participation_mode, channels_json, organizer_id, organizer_username),
+            )
             return cur.lastrowid, token
 
     def get_giveaway_by_token(self, token):
