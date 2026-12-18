@@ -682,7 +682,7 @@ class Database:
                 f"""DELETE FROM participants
                     WHERE telegram_id IN ({marks})
                     AND giveaway_id IN (
-                        SELECT id FROM giveaways WHERE status='open'
+                        SELECT id FROM giveaways WHERE status='open' OR (status IN ('closed','drawing') AND participant_snapshot_json IS NULL)
                     )""",
                 tuple(ids),
             )
@@ -770,8 +770,8 @@ class Database:
         with self.connect() as con:
             cur = con.execute("UPDATE giveaways SET confirmation_hours=? WHERE id=? AND status IN ('open','closed','drawing','finished')", (hours, giveaway_id))
             if cur.rowcount:
-                con.execute("""UPDATE winner_claims SET deadline_at=datetime(created_at,'+' || ? || ' hours'),
-                    reminder_at=datetime(created_at,'+' || ? || ' hours')
+                con.execute("""UPDATE winner_claims SET deadline_at=datetime('now','+' || ? || ' hours'),
+                    reminder_at=datetime('now','+' || ? || ' hours'),reminder_sent_at=NULL
                     WHERE giveaway_id=? AND status='pending'""", (hours, max(1, hours // 2), giveaway_id))
             return cur.rowcount == 1
 
@@ -842,9 +842,10 @@ class Database:
             existing = con.execute("SELECT id FROM giveaway_appeals WHERE giveaway_id=? AND telegram_id=? AND status='open' ORDER BY id DESC LIMIT 1", (giveaway_id, telegram_id)).fetchone()
             if existing:
                 return int(existing["id"]), "already_open"
-            cur = con.execute("INSERT INTO giveaway_appeals(giveaway_id,telegram_id,reason) VALUES(?,?,?)",
-                              (giveaway_id, telegram_id, reason))
-            return cur.lastrowid, "created"
+            appeal_id = secrets.randbits(62) + 1
+            con.execute("INSERT INTO giveaway_appeals(id,giveaway_id,telegram_id,reason) VALUES(?,?,?,?)",
+                        (appeal_id, giveaway_id, telegram_id, reason))
+            return appeal_id, "created"
 
     def list_appeals(self, status="open", limit=30):
         with self.connect() as con:
