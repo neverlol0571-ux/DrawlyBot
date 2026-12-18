@@ -75,12 +75,11 @@ def app_export_cloud_snapshot_json():
 
 def app_import_cloud_snapshot_json(snapshot_json):
     with _lock:
-        thread = _thread
         database_path = _database_path
-    if thread is not None and thread.is_alive():
-        raise RuntimeError("Нельзя синхронизировать локальную базу во время активного Telegram-бота")
     if not database_path:
         raise RuntimeError("Не задан путь к локальной базе")
+    # merge_cloud_snapshot uses a single SQLite write transaction. WAL + busy_timeout
+    # serialize this merge with active bot writes without stopping Telegram polling.
     return json.dumps(
         Database(database_path).merge_cloud_snapshot(str(snapshot_json)),
         ensure_ascii=False,
