@@ -79,6 +79,20 @@ class DrawlyBot:
                 if int(giveaway["participation_mode"] or 1) == 2:
                     import json
                     try:
+                        requirements = json.loads(giveaway["requirements_json"] or "{}")
+                    except (TypeError, ValueError):
+                        requirements = {}
+                    referral_chats = requirements.get("referral_chats", []) if isinstance(requirements, dict) else []
+                    referral_bots = requirements.get("referral_bots", []) if isinstance(requirements, dict) else []
+                    referral_links = list(referral_chats) + list(referral_bots)
+                    if referral_links:
+                        referral_kb = types.InlineKeyboardMarkup(row_width=1)
+                        for index, link in enumerate(referral_links, 1):
+                            referral_kb.add(types.InlineKeyboardButton(text=f"🔗 Открыть партнёрскую ссылку {index}", url=link))
+                        self.bot.send_message(message.chat.id,
+                            "🤝 <b>Партнёрские и реферальные ссылки</b>\\nЗдесь собраны ссылки организатора:",
+                            reply_markup=referral_kb, disable_web_page_preview=True)
+                    try:
                         required = json.loads(giveaway["required_channels_json"] or "[]")
                     except (TypeError, ValueError):
                         required = []
@@ -92,7 +106,7 @@ class DrawlyBot:
                             missing.append(channel)
                     if missing:
                         links = "\\n".join(f"• {html.escape(str(item))}" for item in required)
-                        self.bot.reply_to(message, "Чтобы участвовать, подпишись на все каналы, затем снова перейди по ссылке розыгрыша.\\n\\n" + links, disable_web_page_preview=True)
+                        self.bot.reply_to(message, "Чтобы участвовать, вступи во все каналы и группы спонсоров, затем снова перейди по ссылке розыгрыша.\\n\\n" + links, disable_web_page_preview=True)
                         return
                 number, status = self.db.join(
                     giveaway["id"], user.id, user.username,
@@ -579,7 +593,7 @@ class DrawlyBot:
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
         self.queue_open_announcement(giveaway_id, title, description, winner_count, link)
-        details = f"Победителей: <b>{winner_count}</b>\\nРежим: <b>{'без условий' if participation_mode == 1 else 'подписка на каналы'}</b>"
+        details = f"Победителей: <b>{winner_count}</b>\\nРежим: <b>{'без условий' if participation_mode == 1 else 'реферальные ссылки + спонсоры'}</b>"
         if description:
             details += f"\nОписание: {html.escape(description)}"
         self.bot.send_message(
