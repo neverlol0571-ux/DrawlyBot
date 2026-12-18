@@ -293,6 +293,8 @@ class MainActivity : ComponentActivity() {
                 var scheduleDayMonth by remember { mutableStateOf("") }
                 var scheduleTime by remember { mutableStateOf("") }
                 var scheduleGiveawayId by remember { mutableStateOf("") }
+                var moderationUsername by remember { mutableStateOf("") }
+                var moderationChannel by remember { mutableStateOf("") }
                 var broadcastText by remember { mutableStateOf("") }
                 var attachments by remember { mutableStateOf<List<File>>(emptyList()) }
                 onFilesChanged = { attachments = it }
@@ -488,6 +490,24 @@ class MainActivity : ComponentActivity() {
                                     }
                                     HorizontalDivider()
                                 }
+                            }
+                        }
+
+                        Card(shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("🛡️ Блокировка пользователей", style = MaterialTheme.typography.titleLarge)
+                                Text("Блокировка по @username в боте и, если бот администратор с правом блокировки, в настроенных каналах. Пользователь должен хотя бы раз запустить бота.")
+                                OutlinedTextField(moderationUsername, { moderationUsername = it.trim().removePrefix("@") }, label = { Text("Username пользователя") }, placeholder = { Text("example") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(moderationChannel, { moderationChannel = it.trim() }, label = { Text("Канал (необязательно, @channel или ID)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = !busy && moderationUsername.isNotBlank(), onClick = {
+                                        runtimeCall("app_ban_user", moderationUsername, moderationChannel) { message = it }
+                                    }, modifier = Modifier.weight(1f)) { Text("Заблокировать") }
+                                    OutlinedButton(enabled = !busy && moderationUsername.isNotBlank(), onClick = {
+                                        runtimeCall("app_unban_user", moderationUsername, moderationChannel) { message = it }
+                                    }, modifier = Modifier.weight(1f)) { Text("Разблокировать") }
+                                }
+                                Text("Если поле канала пустое, используются каналы из настроек приложения.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
 
