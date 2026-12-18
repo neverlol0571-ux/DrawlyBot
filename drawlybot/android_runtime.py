@@ -263,6 +263,88 @@ def app_giveaways_json():
     } for row in rows], ensure_ascii=False)
 
 
+
+def _app_database():
+    with _lock:
+        instance = _instance
+        database_path = _database_path
+    db = instance.db if instance is not None else (Database(database_path) if database_path else None)
+    if db is None:
+        raise RuntimeError("Сначала настрой локальную базу приложения")
+    return instance, db
+
+
+def app_set_confirmation_deadline(giveaway_id, hours, actor_id):
+    instance, db = _app_database()
+    actor_id = int(actor_id)
+    if instance is not None and actor_id not in instance.config.admin_ids:
+        raise PermissionError("Недостаточно прав")
+    hours = int(hours)
+    if not 1 <= hours <= 720 or not db.set_confirmation_hours(int(giveaway_id), hours):
+        raise ValueError("Проверь ID розыгрыша и срок от 1 до 720 часов")
+    db.log(actor_id, "winner_deadline_changed_android", f"{int(giveaway_id)}:{hours}")
+    return f"Срок подтверждения установлен: {hours} ч."
+
+
+def app_giveaway_reserves_json(giveaway_id):
+    _, db = _app_database()
+    return json.dumps([dict(row) for row in db.backup_winner_rows(int(giveaway_id))], ensure_ascii=False)
+
+
+def app_giveaway_claims_json(giveaway_id):
+    _, db = _app_database()
+    return json.dumps([dict(row) for row in db.claims_for_giveaway(int(giveaway_id))], ensure_ascii=False)
+
+
+def app_appeals_json():
+    _, db = _app_database()
+    return json.dumps([dict(row) for row in db.list_appeals("open", 50)], ensure_ascii=False)
+
+
+def app_resolve_appeal(appeal_id, actor_id, resolution, rejected=False):
+    instance, db = _app_database()
+    actor_id = int(actor_id)
+    if instance is not None and actor_id not in instance.config.admin_ids:
+        raise PermissionError("Недостаточно прав")
+    row = db.resolve_appeal(int(appeal_id), actor_id, str(resolution), bool(rejected))
+    if row is None:
+        raise ValueError("Открытое обращение не найдено")
+    if instance is not None:
+        try:
+            instance.bot.send_message(row["telegram_id"],
+                f"📨 По обращению №{row['id']} принято решение: "
+                f"{'отклонено' if row['status']=='rejected' else 'рассмотрено'}. "
+                f"Комментарий: {row['resolution']}")
+        except Exception:
+            pass
+    return f"Обращение №{appeal_id} закрыто."
+
+
+def app_promote_backup_winner(giveaway_id, actor_id):
+    instance, db = _app_database()
+    if instance is None:
+        raise RuntimeError("Для назначения резервного победителя запусти бота")
+    actor_id = int(actor_id)
+    if actor_id not in instance.config.admin_ids:
+        raise PermissionError("Недостаточно прав")
+    winner, status = db.promote_backup_winner(int(giveaway_id), actor_id)
+    if status == "no_expired_claim":
+        raise ValueError("Срок подтверждения ещё не истёк либо победитель подтвердил выигрыш")
+    if status == "no_reserve":
+        raise ValueError("Резервных кандидатов больше нет")
+    giveaway = db.get_giveaway_by_id(int(giveaway_id))
+    organizer_id = int(giveaway["organizer_id"] or instance.config.developer_id)
+    organizer_username = giveaway["organizer_username"]
+    contact = f"https://t.me/{organizer_username}" if organizer_username else f"tg://user?id={organizer_id}"
+    try:
+        instance.bot.send_message(winner["telegram_id"],
+            f"🎉 Ты выбран(а) следующим победителем розыгрыша «{giveaway['title']}». "
+            f"Свяжись с организатором: {contact}. Команда подтверждения: /confirm {giveaway_id}")
+    except Exception as exc:
+        db.log(actor_id, "backup_winner_delivery_error", f"{giveaway_id}:{type(exc).__name__}")
+    return f"Резервный кандидат назначен победителем: Telegram ID {winner['telegram_id']}."
+
+
 def app_schedule_close(giveaway_id, year, day_month, clock):
     """Schedule an automatic close from four explicit fields in Moscow time."""
     with _lock:
@@ -294,15 +376,20 @@ def app_schedule_close(giveaway_id, year, day_month, clock):
 def app_close_giveaway(giveaway_id):
     with _lock:
         instance = _instance
-    if instance is None:
-        raise RuntimeError("Сначала запусти Telegram-бота")
-    giveaway = instance.db.get_giveaway_by_id(int(giveaway_id))
+        database_path = _database_path
+    db = instance.db if instance is not None else (Database(database_path) if database_path else None)
+    if db is None:
+        raise RuntimeError("Не настроена локальная база")
+    giveaway = db.get_giveaway_by_id(int(giveaway_id))
     if giveaway is None or giveaway["status"] != "open":
         raise ValueError("Этот розыгрыш не найден или набор уже закрыт")
-    if not instance.db.close_giveaway(int(giveaway_id)):
+    if not db.close_giveaway(int(giveaway_id)):
         raise RuntimeError("Не удалось закрыть набор")
-    instance.db.log(instance.config.developer_id, "close_giveaway_android", str(giveaway_id))
-    return "Набор закрыт"
+    actor = instance.config.developer_id if instance is not None else 0
+    db.log(actor, "close_giveaway_android", str(giveaway_id))
+    info = db.snapshot_info(int(giveaway_id)) or {}
+    digest = str(info.get("participant_snapshot_hash") or "")
+    return f"Набор закрыт. Участники зафиксированы: {db.participant_count(int(giveaway_id))}. SHA-256: {digest[:16]}"
 
 
 
