@@ -67,6 +67,9 @@ class DrawlyBot:
         def start(message):
             user = message.from_user
             self.db.remember_user(user.id, user.username, user.full_name or str(user.id))
+            if self.db.is_user_banned(user.id):
+                self.bot.reply_to(message, "🚫 Доступ к этому боту ограничен администрацией.")
+                return
             parts = (message.text or "").split(maxsplit=1)
             if len(parts) == 2 and parts[1].startswith("g_"):
                 giveaway = self.db.get_giveaway_by_token(parts[1][2:])
@@ -262,6 +265,16 @@ class DrawlyBot:
             if self._admin_only(message):
                 self._finish_broadcast(message)
 
+        @self.bot.message_handler(commands=["ban"])
+        def ban_user_command(message):
+            if self._admin_only(message):
+                self._moderate_username(message, banned=True)
+
+        @self.bot.message_handler(commands=["unban"])
+        def unban_user_command(message):
+            if self._admin_only(message):
+                self._moderate_username(message, banned=False)
+
         @self.bot.message_handler(commands=["id"])
         def show_telegram_id(message):
             self.bot.reply_to(message, f"Твой Telegram ID: <code>{message.from_user.id}</code>")
@@ -308,6 +321,53 @@ class DrawlyBot:
         def export_button(message):
             if self._admin_only(message):
                 self._export_latest(message.chat.id)
+
+    def _moderate_username(self, message, banned):
+        parts = (message.text or "").split()
+        action = "бан" if banned else "разбан"
+        if len(parts) < 2 or not parts[1].startswith("@"):
+            self.bot.reply_to(
+                message,
+                f"Формат: /{'ban' if banned else 'unban'} @username [@channel]\n"
+                "Пользователь должен хотя бы один раз запустить бота, чтобы его можно было найти по username.",
+            )
+            return
+        username = parts[1].lstrip("@").casefold()
+        target = self.db.find_user_by_username(username)
+        if not target:
+            self.bot.reply_to(
+                message,
+                f"Не нашёл @{html.escape(username)} в базе бота. Telegram не позволяет боту получить ID любого человека только по username. Попроси пользователя открыть бота командой /start.",
+            )
+            return
+        if int(target["telegram_id"]) in self.config.admin_ids:
+            self.bot.reply_to(message, "Нельзя заблокировать одного из двух администраторов.")
+            return
+        self.db.set_user_banned(target["telegram_id"], banned)
+        self.db.log(message.from_user.id, "user_ban" if banned else "user_unban",
+                    f"{target['telegram_id']}@{username}")
+        channels = parts[2:] if len(parts) > 2 else list(self.config.public_channel_ids)
+        if isinstance(channels, str):
+            channels = [channels]
+        channel_results = []
+        for channel in dict.fromkeys(str(item).strip() for item in channels if str(item).strip()):
+            try:
+                chat = self.bot.get_chat(channel)
+                if banned:
+                    self.bot.ban_chat_member(chat.id, target["telegram_id"])
+                    channel_results.append(f"✅ {html.escape(str(getattr(chat, 'title', channel)))}: заблокирован")
+                else:
+                    self.bot.unban_chat_member(chat.id, target["telegram_id"], only_if_banned=True)
+                    channel_results.append(f"✅ {html.escape(str(getattr(chat, 'title', channel)))}: разблокирован")
+            except Exception as exc:
+                channel_results.append(f"⚠️ {html.escape(channel)}: {html.escape(str(exc)[:180])}")
+        summary = "заблокирован" if banned else "разблокирован"
+        text = f"Пользователь @{html.escape(username)} ({target['telegram_id']}) {summary} в боте."
+        if channel_results:
+            text += "\n\n<b>Каналы:</b>\n" + "\n".join(channel_results)
+        elif not channels:
+            text += "\nКаналы не настроены. Для бана в канале укажи @channel или добавь канал в настройки приложения."
+        self.bot.reply_to(message, text)
 
     def _parse_giveaway_id(self, message):
         parts = (message.text or "").split(maxsplit=1)
