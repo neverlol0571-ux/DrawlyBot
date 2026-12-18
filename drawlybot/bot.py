@@ -593,11 +593,11 @@ class DrawlyBot:
             if not participants:
                 self.db.finish_empty(giveaway_id)
                 self.db.log(0, "draw_finished_empty", str(giveaway_id))
-                for admin_id in self.config.admin_ids:
-                    try:
-                        self.bot.send_message(admin_id, "В розыгрыше нет участников. Розыгрыш завершён без победителя.")
-                    except Exception:
-                        pass
+                organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
+                try:
+                    self.bot.send_message(organizer_id, "В розыгрыше нет участников. Розыгрыш завершён без победителя.")
+                except Exception:
+                    pass
                 return
             selected = choose_winners(participants, min(winner_count, len(participants)))
             winner_lines = []
@@ -621,9 +621,11 @@ class DrawlyBot:
                 list(getattr(self.config, "public_channel_ids", ()) or ())
                 + ([self.config.public_results_chat_id] if self.config.public_results_chat_id else [])
             ))
-            contact = self.contact_url()
+            organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
+            organizer_username = giveaway["organizer_username"]
+            contact = f"https://t.me/{organizer_username}" if organizer_username else f"tg://user?id={organizer_id}"
             personal = "🎉 Поздравляем! Ты победил(а) в розыгрыше! "
-            personal += f"Свяжись с организатором: {contact}" if contact else "Свяжись с организатором."
+            personal += f"Свяжись с организатором: {contact}"
             rows = self.db.finish_with_winners(
                 giveaway_id, [p["id"] for p in selected],
                 public_chat_ids=public_channels,
@@ -633,11 +635,10 @@ class DrawlyBot:
             admin_notice = announcement
             if not public_channels:
                 admin_notice += "\n\n⚠️ Каналы итогов не настроены. Добавь ID каналов в приложении."
-            for admin_id in self.config.admin_ids:
-                try:
-                    self.bot.send_message(admin_id, admin_notice)
-                except Exception:
-                    pass
+            try:
+                self.bot.send_message(organizer_id, admin_notice)
+            except Exception:
+                pass
             # Personal winner messages are persisted atomically with the result.
             # The scheduler delivers them and retries temporary failures after restarts.
         except Exception as exc:
@@ -647,11 +648,11 @@ class DrawlyBot:
                 self.db.schedule_draw_retry(giveaway_id, error)
             except Exception as retry_exc:
                 self.db.log(0, "draw_retry_error", str(giveaway_id) + ": " + type(retry_exc).__name__)
-            for admin_id in self.config.admin_ids:
-                try:
-                    self.bot.send_message(admin_id, "Не удалось завершить жеребьёвку. Событие записано в журнал; проверь базу и логи.")
-                except Exception:
-                    pass
+            organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
+            try:
+                self.bot.send_message(organizer_id, "Не удалось завершить жеребьёвку. Событие записано в журнал; проверь базу и логи.")
+            except Exception:
+                pass
 
     def _export_latest(self, chat_id, giveaway_id=None):
         if giveaway_id is None:
