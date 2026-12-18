@@ -69,7 +69,7 @@ class BotService : Service() {
                 cloudStop.set(true)
                 stopPythonBot {
                     Thread({
-                        try { cloudThread?.join(12_000L) } catch (_: InterruptedException) { }
+                        try { cloudThread?.join(8_000L) } catch (_: InterruptedException) { }
                         try {
                             if (key.isNotBlank()) {
                                 CloudControlClient(key).call("release", JSONObject().put("device_id", deviceId()))
