@@ -263,25 +263,32 @@ def app_giveaways_json():
     } for row in rows], ensure_ascii=False)
 
 
-def app_schedule_close(giveaway_id, moscow_datetime):
-    """Schedule an automatic close using Europe/Moscow local time."""
+def app_schedule_close(giveaway_id, year, day_month, clock):
+    """Schedule an automatic close from four explicit fields in Moscow time."""
     with _lock:
         instance = _instance
     if instance is None:
         raise RuntimeError("Сначала запусти Telegram-бота")
     try:
-        local_dt = datetime.strptime(str(moscow_datetime).strip(), "%Y-%m-%d %H:%M")
-        local_dt = local_dt.replace(tzinfo=timezone(timedelta(hours=3)))
+        year_text = str(year).strip()
+        day_month_text = str(day_month).strip()
+        clock_text = str(clock).strip()
+        if not (year_text.isdigit() and len(year_text) == 4):
+            raise ValueError("Год должен содержать четыре цифры")
+        local_dt = datetime.strptime(
+            f"{day_month_text}.{year_text} {clock_text}", "%d.%m.%Y %H:%M"
+        ).replace(tzinfo=timezone(timedelta(hours=3)))
     except ValueError as exc:
-        raise ValueError("Формат времени: ГГГГ-ММ-ДД ЧЧ:ММ по Москве") from exc
+        raise ValueError("Проверь поля: год — 2026, число и месяц — 20.12, время — 19:30") from exc
     if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
         raise ValueError("Время закрытия должно быть в будущем")
     utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    if not instance.db.set_scheduled_close(int(giveaway_id), utc_value):
-        raise ValueError("Открытый розыгрыш не найден")
+    giveaway_id = int(giveaway_id)
+    if not instance.db.set_scheduled_close(giveaway_id, utc_value):
+        raise ValueError("Открытый розыгрыш не найден или уже закрыт")
     instance.db.log(instance.config.developer_id, "schedule_close_android", f"{giveaway_id}:{utc_value}")
     instance.queue_schedule_announcement(giveaway_id, utc_value)
-    return "Автозакрытие назначено по Москве: " + str(moscow_datetime)
+    return f"Автозакрытие розыгрыша #{giveaway_id} назначено на {day_month_text}.{year_text} {clock_text} по Москве"
 
 
 def app_close_giveaway(giveaway_id):
