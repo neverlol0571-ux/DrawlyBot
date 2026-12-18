@@ -396,61 +396,90 @@ class DrawlyBot:
         elif description.startswith("/") or len(description) > 1000:
             self.bot.reply_to(message, "Описание должно быть обычным текстом до 1000 символов. Используй /skip или начни заново через /new.")
             return
-        prompt = self.bot.reply_to(message, "Выбери режим участия:\\n1 — без условий\\n2 — подписка на 1–10 Telegram-каналов.\\nОтправь 1 или 2.")
+        kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+        kb.row("🎟 Без условий", "📣 С условиями")
+        prompt = self.bot.send_message(message.chat.id, "🎯 <b>Как будут участвовать?</b>\n\n🎟 <b>Без условий</b> — открыть ссылку и зарегистрироваться.\n📣 <b>С условиями</b> — реферальные ссылки и требования спонсоров.\n\nВыбери вариант кнопкой ниже. Для отмены — /cancel.", reply_markup=kb)
         self.bot.register_next_step_handler(prompt, self._create_from_mode, title, winner_count, description)
 
     def _create_from_mode(self, message, title, winner_count, description):
-        if not self.is_admin(message.from_user.id):
-            return
+        if not self.is_admin(message.from_user.id): return
         value = (message.text or "").strip()
         if value == "/cancel":
-            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+            self.bot.reply_to(message, "Создание отменено.")
             return
-        if value not in ("1", "2"):
-            self.bot.reply_to(message, "Укажи 1 или 2. Создание отменено.")
-            return
-        if value == "1":
+        if value in ("🎟 Без условий", "1"):
             self._finish_create_giveaway(message, title, winner_count, description, 1, [])
             return
-        prompt = self.bot.reply_to(message, "Отправь от 1 до 10 ссылок на публичные каналы, по одной в строке. Бот должен быть добавлен в каждый канал. Приватные invite-ссылки не подходят для автоматической проверки.")
-        self.bot.register_next_step_handler(prompt, self._create_from_channels, title, winner_count, description)
-
-    def _create_from_channels(self, message, title, winner_count, description):
-        if not self.is_admin(message.from_user.id):
+        if value not in ("📣 С условиями", "2"):
+            kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+            kb.row("🎟 Без условий", "📣 С условиями")
+            prompt = self.bot.reply_to(message, "Выбери один из вариантов кнопкой.", reply_markup=kb)
+            self.bot.register_next_step_handler(prompt, self._create_from_mode, title, winner_count, description)
             return
+        prompt = self.bot.send_message(message.chat.id, "1️⃣ <b>Реферальные Telegram-каналы и группы</b>\nОтправь ссылки через запятую. Если нет — /skip.", reply_markup=types.ReplyKeyboardRemove())
+        self.bot.register_next_step_handler(prompt, self._create_referral_chats, title, winner_count, description)
+
+    @staticmethod
+    def _parse_public_chat_links(raw):
+        values = [x.strip() for x in raw.replace("\\n", ",").split(",") if x.strip()]
+        out = []
+        for value in values:
+            if value.startswith("t.me/"): value = "https://" + value
+            if not value.startswith(("https://t.me/", "http://t.me/")) or "?" in value:
+                raise ValueError("Нужны публичные ссылки https://t.me/... на каналы или группы")
+            out.append(value)
+        return list(dict.fromkeys(out))
+
+    def _create_referral_chats(self, message, title, winner_count, description):
+        if not self.is_admin(message.from_user.id): return
         raw = (message.text or "").strip()
-        if raw == "/cancel":
-            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+        if raw == "/cancel": self.bot.reply_to(message, "Создание отменено."); return
+        try:
+            referrals = [] if raw == "/skip" else self._parse_public_chat_links(raw)
+            if len(referrals) > 20: raise ValueError("Максимум 20 реферальных ссылок")
+        except ValueError as exc:
+            prompt = self.bot.reply_to(message, str(exc) + ". Отправь ссылки снова или /skip.")
+            self.bot.register_next_step_handler(prompt, self._create_referral_chats, title, winner_count, description)
             return
-        channels = []
-        for line in raw.splitlines():
-            item = line.strip()
-            if not item:
-                continue
-            if item.startswith("https://t.me/"):
-                item = "@" + item.removeprefix("https://t.me/").strip("/").split("/")[0]
-            elif item.startswith("t.me/"):
-                item = "@" + item.removeprefix("t.me/").strip("/").split("/")[0]
-            if item.startswith("@") or item.lstrip("-").isdigit():
-                channels.append(item)
-            else:
-                self.bot.reply_to(message, "Нужны публичные ссылки вида https://t.me/channel или @channel. Создание отменено.")
-                return
-        channels = list(dict.fromkeys(channels))
-        if not 1 <= len(channels) <= 10:
-            self.bot.reply_to(message, "Нужно указать от 1 до 10 разных каналов. Создание отменено.")
-            return
-        for channel in channels:
-            try:
-                self.bot.get_chat(channel)
-                bot_member = self.bot.get_chat_member(channel, self.bot.get_me().id)
-                if bot_member.status not in ("administrator", "creator"):
-                    raise ValueError("bot is not an administrator")
-            except Exception:
-                self.bot.reply_to(message, f"Бот должен быть администратором канала {html.escape(channel)}. Проверь ссылку и добавь бота в администраторы.")
-                return
-        self._finish_create_giveaway(message, title, winner_count, description, 2, channels)
+        prompt = self.bot.send_message(message.chat.id, "2️⃣ <b>Каналы и группы спонсоров</b>\nОтправь ссылки через запятую. Бот должен быть администратором каждого чата, чтобы проверять участников. Если спонсоров нет — /skip.")
+        self.bot.register_next_step_handler(prompt, self._create_sponsor_chats, title, winner_count, description, referrals)
 
+    def _create_sponsor_chats(self, message, title, winner_count, description, referrals):
+        if not self.is_admin(message.from_user.id): return
+        raw = (message.text or "").strip()
+        if raw == "/cancel": self.bot.reply_to(message, "Создание отменено."); return
+        try:
+            sponsors = [] if raw == "/skip" else self._parse_public_chat_links(raw)
+            if len(sponsors) > 10: raise ValueError("Максимум 10 чатов спонсоров")
+        except ValueError as exc:
+            prompt = self.bot.reply_to(message, str(exc) + ". Отправь ссылки снова или /skip.")
+            self.bot.register_next_step_handler(prompt, self._create_sponsor_chats, title, winner_count, description, referrals)
+            return
+        bad = []
+        for link in sponsors:
+            try:
+                chat = self.bot.get_chat(link)
+                member = self.bot.get_chat_member(chat.id, self.bot.get_me().id)
+                if member.status not in ("administrator", "creator"): bad.append(link)
+            except Exception: bad.append(link)
+        if bad:
+            prompt = self.bot.send_message(message.chat.id, "⚠️ Добавь бота администратором в эти чаты и отправь ссылки снова:\n" + "\n".join(bad) + "\nИли /skip, чтобы не добавлять спонсоров.")
+            self.bot.register_next_step_handler(prompt, self._create_sponsor_chats, title, winner_count, description, referrals)
+            return
+        prompt = self.bot.send_message(message.chat.id, "3️⃣ <b>Реферальные ссылки на ботов</b>\nОтправь ссылки через запятую. Нужен формат https://t.me/botname?start=код. Если нет — /skip.")
+        self.bot.register_next_step_handler(prompt, self._create_referral_bots, title, winner_count, description, referrals, sponsors)
+
+    def _create_referral_bots(self, message, title, winner_count, description, referrals, sponsors):
+        if not self.is_admin(message.from_user.id): return
+        raw = (message.text or "").strip()
+        if raw == "/cancel": self.bot.reply_to(message, "Создание отменено."); return
+        bots = [] if raw == "/skip" else [x.strip() for x in raw.split(",") if x.strip()]
+        if len(bots) > 20 or any(not x.startswith("https://t.me/") or "?start=" not in x for x in bots):
+            prompt = self.bot.reply_to(message, "Проверь ссылки: https://t.me/botname?start=код, через запятую. Или /skip.")
+            self.bot.register_next_step_handler(prompt, self._create_referral_bots, title, winner_count, description, referrals, sponsors)
+            return
+        requirements = {"referral_chats": referrals, "sponsor_chats": sponsors, "referral_bots": bots}
+        self._finish_create_giveaway(message, title, winner_count, description, 2, sponsors, requirements=requirements)
     def configured_channels(self):
         return tuple(dict.fromkeys(
             list(getattr(self.config, "public_channel_ids", ()) or ())
@@ -540,11 +569,12 @@ class DrawlyBot:
         self.queue_schedule_announcement(giveaway_id, utc_value)
         self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[1] + " " + parts[2] + "</b>.")
 
-    def _finish_create_giveaway(self, message, title, winner_count, description, participation_mode=1, required_channels=None):
+    def _finish_create_giveaway(self, message, title, winner_count, description, participation_mode=1, required_channels=None, requirements=None):
         giveaway_id, token = self.db.create_giveaway(
             title, description=description, winner_count=winner_count,
             participation_mode=participation_mode, required_channels=required_channels or [],
             organizer_id=message.from_user.id, organizer_username=message.from_user.username,
+            requirements=requirements or {},
         )
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
