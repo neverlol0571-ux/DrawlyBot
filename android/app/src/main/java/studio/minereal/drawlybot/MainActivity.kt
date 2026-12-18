@@ -37,7 +37,7 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private val backupExporter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri ->
+    private val backupExporter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) exportDatabaseBackup(uri, backupPasswordForAction)
     }
     private val backupImporter = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
             try {
                 require(password.length >= 10) { "Пароль резервной копии должен содержать минимум 10 символов" }
                 backupRuntime().callAttr("app_backup_to", database.absolutePath)
-                val values = securePrefs().all.filterValues { it is String }.mapValues { it.value as String }
+                val values = collectFullBackupSettings()
                 DrawlyBackup.encrypt(database, values, archive, password)
                 contentResolver.openOutputStream(destination)?.use { output -> archive.inputStream().use { it.copyTo(output) } }
                     ?: throw IllegalStateException("Не удалось открыть файл для записи")
@@ -92,16 +92,7 @@ class MainActivity : ComponentActivity() {
                 if (databaseRestored) {
                     backupRuntime().callAttr("app_restore_from", database.absolutePath)
                 }
-                val editor = securePrefs().edit()
-                var settingsRestored = 0
-                restored.forEach { (key, value) ->
-                    // Missing or empty values in an older/partial backup must not erase current settings.
-                    if (key.isNotBlank() && value.isNotBlank()) {
-                        editor.putString(key, value)
-                        settingsRestored++
-                    }
-                }
-                editor.apply()
+                val settingsRestored = restoreFullBackupSettings(restored)
                 val restoredParts = buildList {
                     if (databaseRestored) add("база данных")
                     if (settingsRestored > 0) add("$settingsRestored настроек")
@@ -136,6 +127,103 @@ class MainActivity : ComponentActivity() {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
+
+    private fun collectFullBackupSettings(): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        fun encode(value: Any?): String = when (value) {
+            is Boolean -> JSONObject().put("type", "boolean").put("value", value).toString()
+            is Int -> JSONObject().put("type", "int").put("value", value).toString()
+            is Long -> JSONObject().put("type", "long").put("value", value).toString()
+            is Float -> JSONObject().put("type", "float").put("value", value.toDouble()).toString()
+            else -> JSONObject().put("type", "string").put("value", value?.toString().orEmpty()).toString()
+        }
+        securePrefs().all.forEach { (key, value) ->
+            if (value != null && key != "device_id" && key != "deviceId") result["@secure:" + key] = encode(value)
+        }
+        listOf("drawlybot_state", "drawlybot_onboarding").forEach { prefName ->
+            getSharedPreferences(prefName, MODE_PRIVATE).all.forEach { (key, value) ->
+                result["@pref:" + prefName + ":" + key] = encode(value)
+            }
+        }
+        val root = filesDir
+        if (root.exists()) root.walkTopDown().filter { it.isFile }.forEach { file ->
+            val relative = file.relativeTo(root).invariantSeparatorsPath
+            if (relative.isNotBlank() && !relative.contains("..")) {
+                result["@file:" + relative] = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+            }
+        }
+        databaseList().filter { it != "drawlybot.sqlite3" }.forEach { name ->
+            val file = getDatabasePath(name)
+            if (file.isFile && file.length() > 0) result["@database:" + name] =
+                android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+        }
+        return result
+    }
+
+    private fun restoreFullBackupSettings(values: Map<String, String>): Int {
+        var count = 0
+        val secureEditor = securePrefs().edit()
+        val sharedEditors = mutableMapOf<String, android.content.SharedPreferences.Editor>()
+        values.forEach { (key, raw) ->
+            if (raw.isBlank()) return@forEach
+            try {
+                when {
+                    key.startsWith("@secure:") -> {
+                        val name = key.removePrefix("@secure:")
+                        if (name.isBlank() || name == "device_id" || name == "deviceId") return@forEach
+                        val item = JSONObject(raw)
+                        when (item.optString("type", "string")) {
+                            "boolean" -> secureEditor.putBoolean(name, item.optBoolean("value"))
+                            "int" -> secureEditor.putInt(name, item.optInt("value"))
+                            "long" -> secureEditor.putLong(name, item.optLong("value"))
+                            "float" -> secureEditor.putFloat(name, item.optDouble("value").toFloat())
+                            else -> secureEditor.putString(name, item.optString("value"))
+                        }
+                        count++
+                    }
+                    key.startsWith("@pref:") -> {
+                        val parts = key.removePrefix("@pref:").split(":", limit = 2)
+                        if (parts.size != 2) return@forEach
+                        val editor = sharedEditors.getOrPut(parts[0]) { getSharedPreferences(parts[0], MODE_PRIVATE).edit() }
+                        val item = JSONObject(raw)
+                        when (item.optString("type", "string")) {
+                            "boolean" -> editor.putBoolean(parts[1], item.optBoolean("value"))
+                            "int" -> editor.putInt(parts[1], item.optInt("value"))
+                            "long" -> editor.putLong(parts[1], item.optLong("value"))
+                            "float" -> editor.putFloat(parts[1], item.optDouble("value").toFloat())
+                            else -> editor.putString(parts[1], item.optString("value"))
+                        }
+                        count++
+                    }
+                    key.startsWith("@file:") -> {
+                        val root = filesDir.canonicalFile
+                        val target = File(root, key.removePrefix("@file:")).canonicalFile
+                        require(target.path.startsWith(root.path + File.separator))
+                        target.parentFile?.mkdirs()
+                        target.writeBytes(android.util.Base64.decode(raw, android.util.Base64.DEFAULT))
+                        count++
+                    }
+                    key.startsWith("@database:") -> {
+                        val name = key.removePrefix("@database:")
+                        require(name.matches(Regex("[A-Za-z0-9_.-]+")))
+                        val target = getDatabasePath(name)
+                        target.parentFile?.mkdirs()
+                        target.writeBytes(android.util.Base64.decode(raw, android.util.Base64.DEFAULT))
+                        count++
+                    }
+                    !key.startsWith("@") -> {
+                        secureEditor.putString(key, raw)
+                        count++
+                    }
+                }
+            } catch (error: Exception) {
+                DrawlyLogStore.append(this, "Пропущен элемент бэкапа " + key + ": " + error.message)
+            }
+        }
+        secureEditor.apply()
+        sharedEditors.values.forEach { it.apply() }
+        return count
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -386,7 +474,10 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(cloudKey, { cloudKey = it.trim() }, label = { Text("Ключ облачной синхронизации (одинаковый на двух телефонах)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(backupPassword, { backupPassword = it }, label = { Text("Пароль резервной копии (от 10 символов)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(enabled = backupPassword.length >= 10, onClick = { backupExporter.launch("DrawlyBot-full-backup.drb") }, modifier = Modifier.weight(1f)) { Text("Сохранить всё") }
+                                    OutlinedButton(onClick = {
+                                        if (backupPassword.length < 10) message = "Задай пароль минимум из 10 символов"
+                                        else backupExporter.launch("DrawlyBot-full-backup.drb")
+                                    }, modifier = Modifier.weight(1f)) { Text("Создать бэкап") }
                                     OutlinedButton(onClick = {
                                         if (backupPassword.length < 10) {
                                             message = "Введи пароль резервной копии (минимум 10 символов)"
@@ -395,7 +486,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }, modifier = Modifier.weight(1f)) { Text("Восстановить всё") }
                                 }
-                                Text("Зашифрованная копия включает базу, розыгрыши, участников, победителей, очереди, токен Telegram, ID администраторов, каналы и ключ облака. Пароль не теряй: без него восстановить копию нельзя.", style = MaterialTheme.typography.bodySmall)
+                                Text("Бэкап включает базу, настройки, токен, ID администраторов, ключ облака, локальные файлы и дополнительные базы. Локальный ID устройства создаётся заново при переносе, чтобы телефоны не конфликтовали. Пароль не теряй.", style = MaterialTheme.typography.bodySmall)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Text(if (cloudEnabled) "Облако включено" else "Работа локально", modifier = Modifier.weight(1f))
                                     Switch(checked = cloudEnabled, onCheckedChange = { enabled ->
