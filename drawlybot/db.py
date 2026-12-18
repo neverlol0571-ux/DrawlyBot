@@ -247,9 +247,25 @@ class Database:
                         (giveaway_id, telegram_id),
                     ).fetchone()
                     if existing:
-                        con.execute("""UPDATE participants SET username=?,display_name=?
+                        canonical_entry = int(participant.get("entry_number") or 1)
+                        conflict = con.execute(
+                            """SELECT id FROM participants
+                               WHERE giveaway_id=? AND entry_number=? AND telegram_id<>?""",
+                            (giveaway_id, canonical_entry, telegram_id),
+                        ).fetchone()
+                        if conflict:
+                            spare_entry = con.execute(
+                                "SELECT COALESCE(MAX(entry_number),0)+1 n FROM participants WHERE giveaway_id=?",
+                                (giveaway_id,),
+                            ).fetchone()["n"]
+                            con.execute(
+                                "UPDATE participants SET entry_number=? WHERE id=?",
+                                (spare_entry, conflict["id"]),
+                            )
+                        con.execute("""UPDATE participants SET username=?,display_name=?,entry_number=?
                             WHERE id=?""",
-                            (participant.get("username"), participant.get("display_name") or str(telegram_id), existing["id"]))
+                            (participant.get("username"), participant.get("display_name") or str(telegram_id),
+                             canonical_entry, existing["id"]))
                     else:
                         preferred_id = participant.get("id")
                         entry_number = int(participant.get("entry_number") or 1)
