@@ -252,10 +252,19 @@ class Database:
                             (participant.get("username"), participant.get("display_name") or str(telegram_id), existing["id"]))
                     else:
                         preferred_id = participant.get("id")
+                        entry_number = int(participant.get("entry_number") or 1)
+                        if con.execute(
+                            "SELECT 1 FROM participants WHERE giveaway_id=? AND entry_number=?",
+                            (giveaway_id, entry_number),
+                        ).fetchone():
+                            entry_number = con.execute(
+                                "SELECT COALESCE(MAX(entry_number),0)+1 n FROM participants WHERE giveaway_id=?",
+                                (giveaway_id,),
+                            ).fetchone()["n"]
                         columns = ["giveaway_id","telegram_id","username","display_name","entry_number","joined_at"]
                         values = [giveaway_id, telegram_id, participant.get("username"),
                                   participant.get("display_name") or str(telegram_id),
-                                  int(participant.get("entry_number") or 1),
+                                  entry_number,
                                   participant.get("joined_at") or "CURRENT_TIMESTAMP"]
                         if preferred_id is not None and not con.execute(
                             "SELECT 1 FROM participants WHERE id=?", (int(preferred_id),)
