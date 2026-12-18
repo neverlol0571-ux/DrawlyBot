@@ -10,6 +10,7 @@ val releaseSigningReady =
     !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
 
 android {
+    sourceSets.getByName("main").res.srcDir("../app/src/main/res")
     signingConfigs {
         create("persistentRelease") {
             if (releaseSigningReady) {
