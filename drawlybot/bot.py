@@ -293,6 +293,15 @@ class DrawlyBot:
                 self.bot.reply_to(message, f"У тебя уже есть открытое обращение №{appeal_id} по этому розыгрышу.")
             else:
                 self.bot.reply_to(message, f"✅ Обращение №{appeal_id} принято. Администратор рассмотрит его.")
+                giveaway = self.db.get_giveaway_by_id(int(parts[1]))
+                if giveaway:
+                    organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
+                    try:
+                        self.bot.send_message(organizer_id,
+                            f"⚖️ Новое обращение №{appeal_id} по розыгрышу #{parts[1]}: "
+                            f"{html.escape(parts[2][:500])}\nКоманда для просмотра: /appeals")
+                    except Exception:
+                        pass
                 self.db.log(message.from_user.id, "appeal_created", f"{appeal_id}:{parts[1]}")
 
         @self.bot.message_handler(commands=["confirm"])
@@ -302,7 +311,16 @@ class DrawlyBot:
                 self.bot.reply_to(message, "Формат: /confirm ID розыгрыша")
                 return
             if self.db.confirm_winner(int(parts[1]), message.from_user.id):
-                self.bot.reply_to(message, "🎉 Подтверждение получено! Организатор увидит, что ты откликнулся.")
+                self.bot.reply_to(message, "🎉 Подтверждение получено! Организатор уведомлён.")
+                giveaway = self.db.get_giveaway_by_id(int(parts[1]))
+                if giveaway:
+                    organizer_id = int(giveaway["organizer_id"] or self.config.developer_id)
+                    try:
+                        self.bot.send_message(organizer_id,
+                            f"✅ Победитель подтвердил получение выигрыша в розыгрыше #{parts[1]} "
+                            f"«{html.escape(giveaway['title'])}».")
+                    except Exception:
+                        pass
             else:
                 self.bot.reply_to(message, "Не удалось подтвердить выигрыш: проверь ID, статус победителя и срок подтверждения.")
 
@@ -354,6 +372,24 @@ class DrawlyBot:
             for row in rows:
                 label = "@" + html.escape(row["username"]) if row["username"] else html.escape(row["display_name"])
                 lines.append(f"{row['reserve_place']}. {label} · №{row['entry_number']} · {row['status']}")
+            self.bot.reply_to(message, "\n".join(lines))
+
+        @self.bot.message_handler(commands=["claims"])
+        def claims_command(message):
+            if not self._admin_only(message):
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                self.bot.reply_to(message, "Формат: /claims ID")
+                return
+            rows = self.db.claims_for_giveaway(int(parts[1]))
+            if not rows:
+                self.bot.reply_to(message, "Записей о подтверждении пока нет.")
+                return
+            lines = [f"⏰ <b>Подтверждения выигрышей · #{parts[1]}</b>"]
+            for row in rows:
+                label = "@" + html.escape(row["username"]) if row["username"] else html.escape(row["display_name"])
+                lines.append(f"{row['place'] or '—'}. {label} · {row['status']} · срок: {row['deadline_at']}")
             self.bot.reply_to(message, "\n".join(lines))
 
         @self.bot.message_handler(commands=["deadline"])
