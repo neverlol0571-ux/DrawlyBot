@@ -86,6 +86,33 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual({row["telegram_id"] for row in participants}, {1001, 1002})
         self.assertEqual(sorted(row["entry_number"] for row in participants), [1, 2])
 
+    def test_cloud_snapshot_realigns_existing_participant_to_canonical_number(self):
+        self.db.join(self.gid, 2001, "first", "First")
+        self.db.join(self.gid, 2002, "second", "Second")
+        snapshot = self.db.export_cloud_snapshot()
+        remote = Database(str(Path(self.tmp.name) / "realign_remote.sqlite3"))
+        remote.merge_cloud_snapshot(snapshot)
+        remote.join(self.gid, 2003, "local_only", "Local Only")
+
+        with remote.connect() as con:
+            con.execute(
+                "UPDATE participants SET entry_number=99 WHERE giveaway_id=? AND telegram_id=?",
+                (self.gid, 2002),
+            )
+            con.execute(
+                "UPDATE participants SET entry_number=2 WHERE giveaway_id=? AND telegram_id=?",
+                (self.gid, 2003),
+            )
+            con.execute(
+                "UPDATE participants SET entry_number=3 WHERE giveaway_id=? AND telegram_id=?",
+                (self.gid, 2002),
+            )
+
+        remote.merge_cloud_snapshot(snapshot)
+        entries = {row["telegram_id"]: row["entry_number"] for row in remote.participants(self.gid)}
+        self.assertEqual(entries[2002], 2)
+        self.assertEqual(entries[2003], 4)
+
     def test_database_backup_and_restore_preserve_giveaways_and_participants(self):
         self.db.join(self.gid, 987654, "saved_user", "Saved User")
         backup = Path(self.tmp.name) / "backup.sqlite3"
