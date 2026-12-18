@@ -206,7 +206,7 @@ class Database:
                         "created_at", "closed_at", "finished_at", "draw_started_at",
                         "draw_due_at", "draw_attempts", "draw_next_attempt_at",
                         "draw_last_error", "scheduled_close_at", "close_reminders_sent",
-                        "participation_mode", "required_channels_json", "organizer_id", "organizer_username",
+                        "participation_mode", "required_channels_json", "requirements_json", "organizer_id", "organizer_username",
                     ]
                     values = [row.get(column) for column in columns]
                     con.execute(
@@ -227,13 +227,14 @@ class Database:
                         finished_at=COALESCE(?,finished_at),
                         draw_started_at=COALESCE(?,draw_started_at),
                         draw_due_at=COALESCE(?,draw_due_at),
-                        scheduled_close_at=?,close_reminders_sent=?
+                        scheduled_close_at=?,close_reminders_sent=?,participation_mode=?,required_channels_json=?,requirements_json=?,organizer_id=?,organizer_username=?
                         WHERE id=?""",
                         (
                             row.get("title",""), row.get("description",""), chosen_status,
                             row.get("winner_count",1), row.get("closed_at"),
                             row.get("finished_at"), row.get("draw_started_at"),
                             row.get("draw_due_at"), scheduled_close, reminder_marks or "",
+                            row.get("participation_mode", 1), row.get("required_channels_json", "[]"), row.get("requirements_json", "{}"), row.get("organizer_id"), row.get("organizer_username"),
                             giveaway_id,
                         ),
                     )
