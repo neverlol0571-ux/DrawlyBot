@@ -567,7 +567,9 @@ class Database:
 
     def participant_count(self, giveaway_id):
         with self.connect() as con:
-            return con.execute("SELECT COUNT(*) n FROM participants WHERE giveaway_id=?", (giveaway_id,)).fetchone()["n"]
+            return con.execute("""SELECT COUNT(*) n FROM participants p
+                LEFT JOIN users u ON u.telegram_id=p.telegram_id
+                WHERE p.giveaway_id=? AND COALESCE(u.banned,0)=0""", (giveaway_id,)).fetchone()["n"]
 
     def remove_admin_participants(self, admin_ids):
         ids = sorted({int(value) for value in admin_ids})
@@ -587,8 +589,10 @@ class Database:
 
     def participants(self, giveaway_id):
         with self.connect() as con:
-            return con.execute("SELECT * FROM participants WHERE giveaway_id=? ORDER BY entry_number",
-                               (giveaway_id,)).fetchall()
+            return con.execute("""SELECT p.* FROM participants p
+                LEFT JOIN users u ON u.telegram_id=p.telegram_id
+                WHERE p.giveaway_id=? AND COALESCE(u.banned,0)=0
+                ORDER BY p.entry_number""", (giveaway_id,)).fetchall()
 
     def finish_with_winners(self, giveaway_id, selected_ids, public_chat_id=None, public_message=None, winner_message=None, public_chat_ids=None):
         with self.connect() as con:
@@ -599,7 +603,7 @@ class Database:
             if not selected_ids or len(selected_ids) > current["winner_count"] or len(set(selected_ids)) != len(selected_ids):
                 raise ValueError("Некорректный список победителей")
             valid = con.execute(
-                f"SELECT COUNT(*) n FROM participants WHERE giveaway_id=? AND id IN ({','.join('?' for _ in selected_ids)})",
+                f"SELECT COUNT(*) n FROM participants p LEFT JOIN users u ON u.telegram_id=p.telegram_id WHERE p.giveaway_id=? AND p.id IN ({','.join('?' for _ in selected_ids)}) AND COALESCE(u.banned,0)=0",
                 (giveaway_id, *selected_ids)).fetchone()["n"]
             if valid != len(selected_ids):
                 raise ValueError("Победитель не зарегистрирован в этом розыгрыше")
