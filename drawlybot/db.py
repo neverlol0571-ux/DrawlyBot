@@ -375,7 +375,7 @@ class Database:
         with self.connect() as con:
             con.execute("""INSERT INTO users(telegram_id,username,display_name) VALUES(?,?,?)
                 ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username,
-                display_name=excluded.display_name,last_seen=CURRENT_TIMESTAMP""",
+                display_name=excluded.display_name,last_seen=CURRENT_TIMESTAMP,blocked=0""",
                 (telegram_id, username, display_name[:120]))
 
     def find_user_by_username(self, username):
