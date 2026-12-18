@@ -191,25 +191,13 @@ class DrawlyBot:
         def schedule_close_command(message):
             if not self._admin_only(message):
                 return
-            parts = (message.text or "").split(maxsplit=2)
-            if len(parts) != 3:
-                self.bot.reply_to(message, "Формат: /schedule ID YYYY-MM-DD HH:MM (время Москвы).")
-                return
-            try:
-                giveaway_id = int(parts[1])
-                local_dt = datetime.strptime(parts[2], "%Y-%m-%d %H:%M").replace(
-                    tzinfo=timezone(timedelta(hours=3))
-                )
-                utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-            except (ValueError, TypeError):
-                self.bot.reply_to(message, "Проверь ID и дату. Пример: /schedule 12 2026-12-20 19:30")
-                return
-            if not self.db.set_scheduled_close(giveaway_id, utc_value):
-                self.bot.reply_to(message, "Не удалось назначить закрытие: розыгрыш не найден или уже закрыт.")
-                return
-            self.db.log(message.from_user.id, "schedule_close", f"{giveaway_id}:{utc_value}")
-            self.queue_schedule_announcement(giveaway_id, utc_value)
-            self.bot.reply_to(message, "🕒 Автозакрытие назначено по Москве: <b>" + parts[2] + "</b>.")
+            prompt = self.bot.reply_to(
+                message,
+                "⏰ <b>Настройка автозакрытия</b>\n\n"
+                "Шаг 1 из 4 — отправь <b>ID розыгрыша</b> отдельным сообщением.\n"
+                "Например: <code>12</code>",
+            )
+            self.bot.register_next_step_handler(prompt, self._schedule_read_id)
 
         @self.bot.message_handler(commands=["unschedule"])
         def unschedule_close_command(message):
