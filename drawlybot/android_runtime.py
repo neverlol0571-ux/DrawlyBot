@@ -231,8 +231,11 @@ def app_create_giveaway(title, winner_count, description="", participation_mode=
     for channel in normalized:
         try:
             instance.bot.get_chat(channel)
+            bot_member = instance.bot.get_chat_member(channel, instance.bot.get_me().id)
+            if bot_member.status not in ("administrator", "creator"):
+                raise ValueError("bot is not an administrator")
         except Exception as exc:
-            raise ValueError("Бот не видит канал " + channel + ". Добавь бота в канал и проверь ссылку.") from exc
+            raise ValueError("Бот должен быть администратором канала " + channel + ". Добавь его в администраторы и проверь ссылку.") from exc
     organizer_id = int(organizer_id) if organizer_id is not None else int(instance.config.developer_id)
     if organizer_id not in instance.config.admin_ids:
         raise ValueError("Организатор должен быть одним из двух администраторов")
