@@ -443,8 +443,11 @@ class DrawlyBot:
         for channel in channels:
             try:
                 self.bot.get_chat(channel)
+                bot_member = self.bot.get_chat_member(channel, self.bot.get_me().id)
+                if bot_member.status not in ("administrator", "creator"):
+                    raise ValueError("bot is not an administrator")
             except Exception:
-                self.bot.reply_to(message, f"Не удалось получить канал {html.escape(channel)}. Проверь ссылку и права бота.")
+                self.bot.reply_to(message, f"Бот должен быть администратором канала {html.escape(channel)}. Проверь ссылку и добавь бота в администраторы.")
                 return
         self._finish_create_giveaway(message, title, winner_count, description, 2, channels)
 
