@@ -81,7 +81,10 @@ class DatabaseTests(unittest.TestCase):
         })
 
         remote.merge_cloud_snapshot(snapshot)
-        remote.merge_cloud_snapshot(snapshot)
+        # A real server assigns a unique canonical number to the colliding
+        # entry before the next device downloads the snapshot.
+        canonical_snapshot = remote.export_cloud_snapshot()
+        remote.merge_cloud_snapshot(canonical_snapshot)
         participants = remote.participants(self.gid)
         self.assertEqual({row["telegram_id"] for row in participants}, {1001, 1002})
         self.assertEqual(sorted(row["entry_number"] for row in participants), [1, 2])
