@@ -73,12 +73,32 @@ class DrawlyBot:
         kb.row("⏰ Автозакрытие по МСК", "⚖️ Апелляции")
         return kb
 
+    @staticmethod
+    def _telegram_link_kind(ref, known_type=None):
+        """Return a presentation label for a Telegram destination; never infer membership."""
+        from urllib.parse import urlparse
+        raw = str(ref or "").strip()
+        parsed = urlparse(raw if "://" in raw else "https://t.me/" + raw.lstrip("@/"))
+        host = (parsed.netloc or "").lower().split(":")[0]
+        path = parsed.path.strip("/")
+        if host not in ("t.me", "telegram.me", "www.t.me", "www.telegram.me"):
+            return "link", "🔗 Открыть ссылку"
+        username = path.split("/", 1)[0].lstrip("@")
+        if username.lower().endswith("bot") or known_type == "bot":
+            return "bot", "🤖 Запустить бота"
+        if known_type in ("group", "supergroup"):
+            return "group", "👥 Открыть группу"
+        if known_type == "channel":
+            return "channel", "📣 Подписаться на канал"
+        return "chat", "🔗 Открыть Telegram"
+
     def _admin_giveaway_overview(self, chat_id, giveaway):
-        """Show an admin-only overview instead of attempting participant registration."""
+        """Render a compact admin overview; destinations are shown as labeled buttons."""
         import json
+        from urllib.parse import urlparse
+
         giveaway_id = int(giveaway["id"])
-        participants = self.db.participants(giveaway_id)
-        total = len(participants)
+        total = len(self.db.participants(giveaway_id))
         mode = int(giveaway["participation_mode"] or 1)
         try:
             required = json.loads(giveaway["required_channels_json"] or "[]")
@@ -93,74 +113,73 @@ class DrawlyBot:
         referral_chats = requirements.get("referral_chats", [])
         referral_bots = requirements.get("referral_bots", [])
         status_names = {
-            "open": "🟢 Приём заявок открыт",
-            "closed": "🔒 Набор закрыт",
-            "drawing": "🎲 Подводим итоги",
+            "open": "🟢 Открыт",
+            "closed": "🔒 Закрыт",
+            "drawing": "⏳ Обработка",
             "finished": "🏁 Завершён",
         }
+        title = html.escape(str(giveaway["title"] or "Без названия"))
         lines = [
-            "╭━━━ 🎁 <b>КАРТОЧКА РОЗЫГРЫША</b> ━━━╮",
-            f"🏷 <b>{html.escape(giveaway['title'] or 'Без названия')}</b>",
+            "╭━━━ <b>КАРТОЧКА</b> ━━━╮",
+            f"🏷 <b>{title}</b>",
             f"🆔 ID: <code>#{giveaway_id}</code>",
-            f"📌 Статус: <b>{status_names.get(giveaway['status'], html.escape(str(giveaway['status'])))}</b>",
-            f"🏆 Победителей: <b>{int(giveaway['winner_count'])}</b>",
-            f"👥 Участников всего: <b>{total}</b>",
+            f"📌 {status_names.get(giveaway['status'], html.escape(str(giveaway['status'])))}",
+            f"👥 Всего записей: <b>{total}</b>",
         ]
         if giveaway["description"]:
-            lines += ["", "📝 <b>Описание</b>", html.escape(giveaway["description"])]
+            lines += ["", "📝 <b>Описание</b>", html.escape(str(giveaway["description"]))]
+        keyboard = types.InlineKeyboardMarkup(row_width=1)
+
+        def add_destination(ref, fallback_label, expected_kind=None):
+            raw = str(ref or "").strip()
+            if not raw:
+                return
+            url = raw
+            known_type = expected_kind
+            try:
+                chat = self.bot.get_chat(raw)
+                username = getattr(chat, "username", None)
+                invite = getattr(chat, "invite_link", None)
+                known_type = getattr(chat, "type", None) or known_type
+                if username:
+                    url = "https://t.me/" + username
+                elif invite:
+                    url = invite
+            except Exception:
+                if raw.startswith("@"):
+                    url = "https://t.me/" + raw[1:]
+            if not url.startswith(("https://t.me/", "http://t.me/", "tg://")):
+                return
+            _, label = self._telegram_link_kind(url, known_type)
+            if expected_kind == "bot":
+                label = "🤖 Запустить бота"
+            elif expected_kind == "channel" and known_type == "channel":
+                label = "📣 Подписаться на канал"
+            elif expected_kind == "group" and known_type in ("group", "supergroup"):
+                label = "👥 Открыть группу"
+            keyboard.add(types.InlineKeyboardButton(text=label if fallback_label is None else fallback_label, url=url))
+
         if mode == 2:
-            lines += [
-                "",
-                "✅ <b>Условия участия</b>",
-                f"Выполнили проверку при регистрации: <b>{total}</b>",
-                "ℹ️ Участник попадает в список только после успешной проверки всех обязательных каналов.",
-            ]
+            lines += ["", "✅ <b>Условия</b>", "ℹ️ Ссылки собраны в кнопки ниже."]
             if required:
-                lines += ["", "📣 <b>Обязательные каналы и группы</b>"]
-                for index, ref in enumerate(required, 1):
-                    ref = str(ref).strip()
-                    label, url = ref, None
-                    try:
-                        chat = self.bot.get_chat(ref)
-                        label = getattr(chat, "title", None) or (("@" + chat.username) if getattr(chat, "username", None) else ref)
-                        username = getattr(chat, "username", None)
-                        invite = getattr(chat, "invite_link", None)
-                        url = f"https://t.me/{username}" if username else invite
-                    except Exception:
-                        if ref.startswith("@"):
-                            url = "https://t.me/" + ref[1:]
-                        elif ref.startswith(("https://t.me/", "http://t.me/")):
-                            url = ref
-                    safe_label = html.escape(str(label))
-                    if url and str(url).startswith(("https://", "http://", "tg://")):
-                        lines.append(f"{index}. 🔗 <a href=\"{html.escape(str(url), quote=True)}\">{safe_label}</a>")
-                    else:
-                        lines.append(f"{index}. 🔗 {safe_label} <i>(ссылка недоступна)</i>")
+                lines += ["", "📌 <b>Обязательные сообщества</b>"]
+                for ref in required:
+                    add_destination(ref, None, "channel")
             if referral_chats or referral_bots:
-                lines += ["", "🤝 <b>Партнёрские и реферальные ссылки</b>"]
-                for ref in list(referral_chats) + list(referral_bots):
-                    ref = str(ref).strip()
-                    label, url = ref, ref
-                    try:
-                        chat = self.bot.get_chat(ref)
-                        label = getattr(chat, "title", None) or (("@" + chat.username) if getattr(chat, "username", None) else ref)
-                        username = getattr(chat, "username", None)
-                        if username:
-                            url = "https://t.me/" + username
-                        else:
-                            url = getattr(chat, "invite_link", None) or ref
-                    except Exception:
-                        pass
-                    safe_label = html.escape(str(label))
-                    if url and str(url).startswith(("https://", "http://", "tg://")):
-                        lines.append(f"• <a href=\"{html.escape(str(url), quote=True)}\">{safe_label}</a>")
-                    else:
-                        lines.append(f"• {safe_label}")
+                lines += ["", "🤝 <b>Партнёрские ссылки</b>"]
+                for ref in referral_chats:
+                    add_destination(ref, None, "group")
+                for ref in referral_bots:
+                    add_destination(ref, None, "bot")
         else:
-            lines += ["", "✨ <b>Условия участия:</b> не требуются."]
-        lines += ["", "🛡 <i>Ты просматриваешь розыгрыш как администратор. Запись участника не создаётся.</i>",
-                  "╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯"]
-        self.bot.send_message(chat_id, "\n".join(lines), disable_web_page_preview=True)
+            lines += ["", "✨ <b>Дополнительные ссылки не указаны.</b>"]
+        lines += ["", "🛡 <i>Режим просмотра администратора.</i>", "╰━━━━━━━━━━━━━━━━━━━━╯"]
+        self.bot.send_message(
+            chat_id,
+            "\\n".join(lines),
+            reply_markup=keyboard if keyboard.keyboard else None,
+            disable_web_page_preview=True,
+        )
 
     def _register_handlers(self):
         @self.bot.callback_query_handler(func=lambda call: (call.data or "").startswith("refdone:"))
