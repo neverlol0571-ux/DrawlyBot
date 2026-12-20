@@ -96,17 +96,18 @@ const pages={
  backups:["Резервные копии","История резервных копий, проверка целостности и безопасное восстановление конфигурации службы.",["История","Проверка","Восстановление"]],
  audit:["Журнал действий","Кто, когда и на каком устройстве изменил настройки или выполнил действие.",["Администраторы","Изменения","Ошибки"]]
 };
-document.getElementById("nav").addEventListener("click",e=>{
+document.querySelectorAll(".nav").forEach(nav=>nav.addEventListener("click",e=>{
  const button=e.target.closest("button[data-page]");if(!button)return;
- document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b===button));
- const key=button.dataset.page,p=pages[key];document.getElementById("page-title").textContent=p[0];
+ const key=button.dataset.page,p=pages[key];if(!p)return;
+ document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===key));
+ document.getElementById("page-title").textContent=p[0];
  const overview=document.getElementById("overview"),placeholder=document.getElementById("placeholder");
  overview.classList.toggle("hide",key!=="overview");placeholder.classList.toggle("show",key!=="overview");
  document.getElementById("placeholder-title").textContent=p[0];
  document.getElementById("placeholder-copy").textContent=p[1];
  const tags=document.getElementById("placeholder-tags");tags.replaceChildren();
  p[2].forEach(value=>{const tag=document.createElement("span");tag.className="tag";tag.textContent=value;tags.append(tag);});
-});
+}));
 
 const API_URL="https://fiutbhvdgrndtntdtojq.supabase.co/functions/v1/drawlybot-web-admin";
 const statusNode=document.getElementById("connection-state");
