@@ -435,7 +435,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 HorizontalDivider()
-                                Text("⏰ Автоматическое закрытие набора", style = MaterialTheme.typography.titleMedium)
+                                // Optional close deadline is saved atomically with the new giveaway.\n                                Text("⏰ Автоматическое закрытие набора", style = MaterialTheme.typography.titleMedium)
                                 Text("Необязательно. Заполни все три поля, чтобы закрыть набор автоматически по Москве.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedTextField(closeYear, { closeYear = it.filter(Char::isDigit).take(4) }, label = { Text("Год, например 2027") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(closeDayMonth, { closeDayMonth = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) }, label = { Text("Дата ДД.ММ, например 25.12") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
