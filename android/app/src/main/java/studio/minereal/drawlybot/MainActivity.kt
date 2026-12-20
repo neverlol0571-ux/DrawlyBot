@@ -289,6 +289,11 @@ class MainActivity : ComponentActivity() {
                 var winnerCount by remember { mutableStateOf("1") }
                 var participationMode by remember { mutableIntStateOf(1) }
                 var requiredChannels by remember { mutableStateOf("") }
+                var referralChats by remember { mutableStateOf("") }
+                var referralBots by remember { mutableStateOf("") }
+                var closeYear by remember { mutableStateOf("") }
+                var closeDayMonth by remember { mutableStateOf("") }
+                var closeTime by remember { mutableStateOf("") }
                 var organizerIsDeveloper by remember { mutableStateOf(true) }
                 var scheduleYear by remember { mutableStateOf("") }
                 var scheduleDayMonth by remember { mutableStateOf("") }
@@ -408,13 +413,33 @@ class MainActivity : ComponentActivity() {
                                     Text("2. Подписка на каналы")
                                 }
                                 if (participationMode == 2) {
+                                    Text("📣 Спонсорские каналы и группы", style = MaterialTheme.typography.titleMedium)
                                     OutlinedTextField(
                                         requiredChannels, { requiredChannels = it },
-                                        label = { Text("От 1 до 10 публичных ссылок, каждая с новой строки") },
-                                        modifier = Modifier.fillMaxWidth(), minLines = 3
+                                        label = { Text("До 10 ссылок, каждая с новой строки") },
+                                        modifier = Modifier.fillMaxWidth(), minLines = 2
                                     )
-                                    Text("Бот должен быть добавлен в каждый канал. Приватные invite-ссылки не подходят для автоматической проверки.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Эти подписки бот проверяет автоматически. Бот должен быть администратором каждого спонсорского чата.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("🤝 Реферальные Telegram-чаты и каналы", style = MaterialTheme.typography.titleMedium)
+                                    OutlinedTextField(
+                                        referralChats, { referralChats = it },
+                                        label = { Text("До 20 ссылок, каждая с новой строки") },
+                                        modifier = Modifier.fillMaxWidth(), minLines = 2
+                                    )
+                                    Text("Подписку здесь бот не проверяет: участник сам нажмёт «Я выполнил условия».", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("🤖 Реферальные боты", style = MaterialTheme.typography.titleMedium)
+                                    OutlinedTextField(
+                                        referralBots, { referralBots = it },
+                                        label = { Text("До 20 ссылок https://t.me/bot?start=код") },
+                                        modifier = Modifier.fillMaxWidth(), minLines = 2
+                                    )
                                 }
+                                HorizontalDivider()
+                                Text("⏰ Автоматическое закрытие набора", style = MaterialTheme.typography.titleMedium)
+                                Text("Необязательно. Заполни все три поля, чтобы закрыть набор автоматически по Москве.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(closeYear, { closeYear = it.filter(Char::isDigit).take(4) }, label = { Text("Год, например 2027") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(closeDayMonth, { closeDayMonth = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) }, label = { Text("Дата ДД.ММ, например 25.12") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(closeTime, { closeTime = it.filter { ch -> ch.isDigit() || ch == ':' }.take(5) }, label = { Text("Время ЧЧ:ММ по Москве") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Text("Кому отправлять итоги?", style = MaterialTheme.typography.titleMedium)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     RadioButton(selected = organizerIsDeveloper, onClick = { organizerIsDeveloper = true })
@@ -427,14 +452,25 @@ class MainActivity : ComponentActivity() {
                                 Button(enabled = !busy, onClick = {
                                     val organizerId = if (organizerIsDeveloper) developer.toLongOrNull() else client.toLongOrNull()
                                     val channels = requiredChannels.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                    val referralChatLinks = referralChats.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                    val referralBotLinks = referralBots.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                    val scheduleParts = listOf(closeYear, closeDayMonth, closeTime).count { it.isNotBlank() }
                                     if (organizerId == null) {
                                         message = "Проверь Telegram ID выбранного организатора"
-                                    } else if (participationMode == 2 && channels.size !in 1..10) {
-                                        message = "Для второго режима укажи от 1 до 10 каналов"
+                                    } else if (participationMode == 2 && channels.isEmpty() && referralChatLinks.isEmpty() && referralBotLinks.isEmpty()) {
+                                        message = "Добавь хотя бы один тип условий участия"
+                                    } else if (channels.size > 10 || referralChatLinks.size > 20 || referralBotLinks.size > 20) {
+                                        message = "Превышен лимит ссылок одного из типов"
+                                    } else if (scheduleParts != 0 && scheduleParts != 3) {
+                                        message = "Для автозакрытия заполни год, дату и время"
                                     } else {
-                                        runtimeCall("app_create_giveaway", title, winnerCount.toIntOrNull() ?: 0, description, participationMode, JSONArray(channels).toString(), organizerId) { result ->
+                                        runtimeCall("app_create_giveaway", title, winnerCount.toIntOrNull() ?: 0, description, participationMode, JSONArray(channels).toString(), organizerId, JSONArray(referralChatLinks).toString(), JSONArray(referralBotLinks).toString(), closeYear, closeDayMonth, closeTime) { result ->
                                             message = result
-                                            if (!result.startsWith("ОШИБКА:")) { title = ""; description = ""; winnerCount = "1"; requiredChannels = ""; participationMode = 1; refreshGiveaways() }
+                                            if (!result.startsWith("ОШИБКА:")) {
+                                                title = ""; description = ""; winnerCount = "1"; requiredChannels = ""
+                                                referralChats = ""; referralBots = ""; closeYear = ""; closeDayMonth = ""; closeTime = ""
+                                                participationMode = 1; refreshGiveaways()
+                                            }
                                         }
                                     }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Создать и получить ссылку") }
