@@ -6,10 +6,13 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.text.Editable
+import android.text.TextWatcher
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +20,8 @@ import android.net.Uri
 
 class LogViewerActivity : Activity() {
     private lateinit var output: TextView
+    private lateinit var search: EditText
+    private var allLogs: String = ""
     private lateinit var refresh: Button
     private lateinit var copyAll: Button
     private lateinit var shareLogs: Button
@@ -80,6 +85,21 @@ class LogViewerActivity : Activity() {
             setOnClickListener { loadLogs() }
         }
 
+        search = EditText(this).apply {
+            hint = "Поиск по журналу"
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(160, 151, 178))
+            setPadding(dp(14), 0, dp(14), 0)
+            background = panel(Color.rgb(34, 28, 49), dp(13).toFloat(), Color.rgb(78, 64, 105))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = applyFilter()
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+
         copyAll = actionButton("Копировать всё", "copy")
         shareLogs = actionButton("Поделиться", "share")
         saveLogs = actionButton("Сохранить TXT", "save")
@@ -112,6 +132,7 @@ class LogViewerActivity : Activity() {
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         root.addView(header)
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
         root.addView(refresh, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
         root.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
         root.addView(logCard, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -140,7 +161,7 @@ class LogViewerActivity : Activity() {
     }
 
     private fun safeLogs(): String {
-        var safe = output.text?.toString().orEmpty()
+        var safe = allLogs
         safe = safe.replace(
             Regex("(?i)(bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)(\\s*[:=]\\s*|\\s+bearer\\s+)[^\\s,;]+"),
             "$1=[СКРЫТО]"
@@ -194,14 +215,27 @@ class LogViewerActivity : Activity() {
         try {
             val uri = Uri.parse("content://studio.minereal.drawlybot.logs/diagnostics")
             val logs = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            output.text = logs?.ifBlank { "Пока нет записей. Запусти основное приложение и повтори." }
+            allLogs = logs?.ifBlank { "Пока нет записей. Запусти основное приложение и повтори." }
                 ?: "Основное приложение не найдено или версия не установлена. Установи DrawlyBot с тем же сертификатом подписи."
+            applyFilter()
         } catch (e: Exception) {
             output.text = "Не удалось получить журнал: ${e.message}\n\nПроверь, что основное приложение установлено и версия подписана тем же сертификатом."
         } finally {
             refresh.isEnabled = true
             refresh.text = "↻   Обновить журнал"
         }
+    }
+
+
+    private fun applyFilter() {
+        if (!::output.isInitialized) return
+        val query = if (::search.isInitialized) search.text.toString().trim() else ""
+        if (query.isBlank()) {
+            output.text = allLogs
+            return
+        }
+        val matches = allLogs.lineSequence().filter { it.contains(query, ignoreCase = true) }.toList()
+        output.text = if (matches.isEmpty()) "Совпадений не найдено." else matches.joinToString("\\n")
     }
 
     override fun onResume() { super.onResume(); if (::output.isInitialized) loadLogs() }
