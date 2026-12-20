@@ -856,18 +856,24 @@ class DrawlyBot:
             self.bot.register_next_step_handler(prompt, self._create_sponsor_chats, title, winner_count, description, referrals)
             return
         bad = []
+        checked_sponsors = []
         for link in sponsors:
             try:
                 chat = self.bot.get_chat(link)
                 member = self.bot.get_chat_member(chat.id, self.bot.get_me().id)
-                if member.status not in ("administrator", "creator"): bad.append(link)
-            except Exception: bad.append(link)
+                if member.status not in ("administrator", "creator"):
+                    bad.append(link)
+                else:
+                    # Store a Bot API chat identifier for reliable member checks later.
+                    checked_sponsors.append(str(chat.id))
+            except Exception:
+                bad.append(link)
         if bad:
-            prompt = self.bot.send_message(message.chat.id, "⚠️ Добавь бота администратором в эти чаты и отправь ссылки снова:\n" + "\n".join(bad) + "\nИли /skip, чтобы не добавлять спонсоров.")
+            prompt = self.bot.send_message(message.chat.id, "⚠️ Добавь бота администратором в эти чаты и отправь ссылки снова:\\n" + "\\n".join(bad) + "\\nИли /skip, чтобы не добавлять спонсоров.")
             self.bot.register_next_step_handler(prompt, self._create_sponsor_chats, title, winner_count, description, referrals)
             return
-        prompt = self.bot.send_message(message.chat.id, "3️⃣ <b>Реферальные ссылки на ботов</b>\nОтправь ссылки через запятую. Нужен формат https://t.me/botname?start=код. Если нет — /skip.")
-        self.bot.register_next_step_handler(prompt, self._create_referral_bots, title, winner_count, description, referrals, sponsors)
+        prompt = self.bot.send_message(message.chat.id, "3️⃣ <b>Реферальные ссылки на ботов</b>\\nОтправь ссылки через запятую. Нужен формат https://t.me/botname?start=код. Если нет — /skip.")
+        self.bot.register_next_step_handler(prompt, self._create_referral_bots, title, winner_count, description, referrals, checked_sponsors)
 
     def _create_referral_bots(self, message, title, winner_count, description, referrals, sponsors):
         if not self.is_admin(message.from_user.id): return
