@@ -1,51 +1,67 @@
-# DrawlyBot cloud control
+# DrawlyBot device control and cloud synchronization
 
-Target Supabase project: `WILDRIFT-Cloud` (`fiutbhvdgrndtntdtojq`).
+This document covers the supported generic administration scope: device presence, service state, lease ownership, command delivery, diagnostics, and safe configuration handling.
 
-The DrawlyBot tables live in the dedicated `drawlybot` schema. RLS is enabled on the schema's tables. The Android app must never contain the Supabase service-role key.
+## Security boundary
 
-## Control path
+- Android devices communicate with the cloud Edge Function using a paired-device control credential.
+- The Edge Function validates the supplied credential and invokes restricted database procedures using server-side credentials.
+- The Supabase service-role key must never be embedded in an APK, Python package, web asset, or client-visible configuration.
+- Browser clients must not receive the Android device-control credential.
+- The web administration function verifies Telegram Mini App `initData` server-side and resolves developer/client roles from server-only allowlists.
+- Each future administrative API operation must repeat authentication and enforce its required role. A role or permissions array returned to the browser is for display only, never authorization.
 
-Android devices call the `drawlybot-sync` Edge Function with a per-installation shared control key in the Authorization bearer header. The function hashes the supplied key with SHA-256 and calls the restricted `public.drawlybot_control` RPC using the server-side service-role key. The RPC validates the hash against `drawlybot.device_auth` before it accepts commands.
+## Device-control invariants
 
-Supported actions:
-- `status`: fetch desired state, current leader lease and device status.
-- `sync_snapshot` / `get_snapshot`: transfer giveaway, participant and winner data through the authenticated single-leader snapshot RPC.
-- `heartbeat`: refresh a device's online status and runtime state.
-- `request`: enqueue start, stop or restart.
-- `claim`: atomically acquire/renew the single active polling lease.
-- `poll`: claim the next command only for the current lease holder.
-- `complete`: acknowledge a command.
-- `release`: relinquish the active lease.
-
-## Safety and rollout
-
-- The Edge Function is deployed with JWT verification disabled only because it performs its own bearer-key validation.
-- The RPC is SECURITY DEFINER with a fixed empty search_path and EXECUTE revoked from PUBLIC, anon and authenticated; only service_role can invoke it.
-- Do not ship the service-role key in the APK or Python package. The Android app only sends the shared DrawlyBot control key to the Edge Function.
-- The device-auth hash must be provisioned before pairing works. Run `supabase/setup-cloud-control.sql` once in the Supabase SQL Editor, then enter the matching raw key in the encrypted cloud-key field on both phones.
-- The Android foreground service now includes a cloud heartbeat/lease/command polling loop, a persistent per-installation device ID, and an encrypted control-key field. Both phones must keep DrawlyBot's foreground cloud-control service active; the second phone can stay in standby while the elected leader runs Telegram polling.
-- The `drawlybot.device_auth` singleton must contain the SHA-256 hash of the shared control key before pairing works. The current project inspection showed this table has no provisioned key yet, so the app will reject cloud calls until the key is provisioned securely.
-- The elected leader uploads a giveaway snapshot every 30 seconds; standby devices download and merge it. This synchronizes giveaway records, participants, winner results and scheduled-close state. Local SQLite export/restore remains available from the Android settings panel. Telegram credentials are deliberately excluded from backup files.
-- The current snapshot sync does not mirror every transient delivery queue or Telegram bot session; those remain local to the active leader. The local backup file is the full SQLite backup and includes those queues.
-- One device must hold the lease at a time. Never run two Telegram polling loops for the same bot token concurrently.
-- A stopped bot still needs the lightweight control service alive if it must receive remote start commands. The app must distinguish “bot stopped” from “cloud control agent stopped”.
-
-
-## Generation-safe command handoff (2026-12-21)
-
-The live control RPC now tracks a monotonically increasing `generation` on every command:
-- A new start/stop/restart request supersedes older pending or claimed commands without deleting their audit rows.
-- Poll only returns a command from the current generation.
+- At most one device may hold the active lease for a shared Telegram polling session.
+- A standby device must not start a second polling loop while another device has a fresh heartbeat reporting the service as running.
+- A new command generation supersedes older pending or claimed commands. Superseded rows remain available for audit.
+- Polling returns only commands from the current generation.
 - Completion is accepted only for the current generation.
-- A start/restart request from a standby device is rejected while another device has a fresh heartbeat reporting the bot as running.
-- A stopped bot with no pending command releases its lease, so either paired device can become the next leader.
-- Status derives `is_online` from a recent heartbeat (30-second window), rather than trusting a stale stored boolean.
-- The Android service reports final bot state before lease release and stops its local poller after repeated cloud failures before the lease can expire.
-- Disabling cloud control now requests and waits for a confirmed global stop. If confirmation fails, cloud control stays enabled.
+- A device reports its final service state before releasing its lease.
+- If cloud connectivity is lost repeatedly, the local polling service must stop before its lease can expire, preventing split-brain operation.
+- Disabling cloud control must not silently leave a remote service running. The app should wait for confirmed stop; if confirmation fails, cloud control remains enabled and the user is informed.
 
-The migration was applied to the live project on 2026-12-21. Old pending/claimed commands were marked failed with a superseded reason, not deleted. Existing desired state and giveaway data were not reset.
+## Status and diagnostics
 
-## Important operational constraint
+The generic status surface may expose:
+- Device identifier and app version.
+- Last heartbeat and online/offline classification.
+- Current lease owner and lease expiry.
+- Current command generation and queue health.
+- Service running/stopped state and last reported transition.
+- Sanitized error summaries.
 
-A browser must not receive the shared device-control key or Supabase service-role key. The web control center must authenticate the Telegram Mini App signature server-side and resolve developer/client roles from trusted server configuration. The web UI currently exists as a design foundation only; it is not connected to administrative APIs yet.
+Do not expose bearer credentials, raw authorization headers, secret hashes, bot tokens, or private user data in status responses or logs.
+
+## Web authentication scaffold
+
+Source: `supabase/functions/drawlybot-web-admin/index.ts`.
+
+Required server environment variables:
+- `TELEGRAM_BOT_TOKEN`
+- `DRAWLYBOT_DEVELOPER_IDS`
+- `DRAWLYBOT_CLIENT_IDS`
+- `DRAWLYBOT_WEB_ORIGIN`
+
+The current function supports session authentication only. It validates Telegram's signed initialization data, checks its age, and resolves a role from server-side allowlists. It does not yet expose device data, settings, messages, backups, audit records, or device commands. It has not been declared production-ready.
+
+## Rollout checklist
+
+1. Configure the required Edge Function secrets through the secure Supabase environment.
+2. Deploy the authentication function and verify the exact HTTPS origin.
+3. Test valid, expired, modified, and unauthorized Telegram initialization data.
+4. Test developer and client identities independently, including an ID present in neither allowlist.
+5. Implement each read or write endpoint with server-side role checks and audit logging.
+6. Keep administrative APIs deny-by-default until the role matrix is tested.
+7. Confirm browser bundles contain no service-role key or device-control credential.
+8. Confirm PWA caching contains static assets only, never private API responses.
+9. Test lease expiry, device handoff, network loss, and recovery with two devices.
+10. Verify that backups exclude credentials and pass integrity checks before restore.
+
+## Current limitations
+
+- The web UI is a static design foundation, not a connected administrative panel.
+- The Telegram Mini App function is an authentication scaffold, not a complete administration API.
+- Do not infer that a successful Python CI run verifies Android compilation or APK signing.
+- Do not enable browser-based control until authenticated endpoints, server-side role enforcement, and audit tests are complete.
