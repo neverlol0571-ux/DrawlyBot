@@ -119,9 +119,12 @@ class BotService : Service() {
                     startCloudControl(key)
                     requestCloudCommand(key, "start")
                 } else {
-                    startForeground(NOTIFICATION_ID, notification("Подключаем Telegram…"))
-                    publishStatus("Подключаем Telegram…")
-                    startPythonBot()
+                    // Re-apply the latest saved token, developer/client IDs and usernames.
+                    // A plain start could leave the old embedded Python instance running
+                    // with stale admin identity settings.
+                    startForeground(NOTIFICATION_ID, notification("Применяем настройки и запускаем Telegram…"))
+                    publishStatus("Применяем настройки…")
+                    stopPythonBot { startPythonBot() }
                 }
             }
             else -> {
