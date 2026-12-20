@@ -76,8 +76,8 @@ Deno.serve(async (req: Request) => {
       user: { id: user.id, username: user.username },
       role,
       permissions: role === "developer"
-        ? ["read", "manage", "settings", "devices", "backups", "audit"]
-        : ["read", "manage_giveaways", "participants", "messages", "broadcast"],
+        ? ["read", "settings", "devices", "backups", "audit", "system_messages"]
+        : ["read", "devices", "messages", "backups"],
       expires_in: maxAgeSeconds,
     }, { headers });
   } catch (error) {
