@@ -75,7 +75,7 @@ Migration `20261220212904_drawlybot_web_status_rpc` adds `public.drawlybot_web_s
 
 It deliberately excludes device authentication hashes, Telegram tokens, raw errors, user records, and command payloads. The function uses a fixed empty search path and is executable only by `service_role`; execution is revoked from `PUBLIC`, `anon`, and `authenticated`.
 
-The web-admin Edge Function's `status` action first validates signed Telegram Mini App data and the server-side developer/client allowlist, then invokes this RPC with the server-side service-role key. No service-role key is returned to the browser. The function has not yet been deployed, and the static web UI is not connected.
+The web-admin Edge Function's `status` action first validates signed Telegram Mini App data and the server-side developer/client allowlist, then invokes this RPC with the server-side service-role key. No service-role key is returned to the browser. The function has not yet been deployed. The static web UI is configured to call it, but live status remains unavailable until deployment and secret configuration are complete.
 
 
 ## Web UI status client
