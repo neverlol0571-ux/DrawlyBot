@@ -3,14 +3,14 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, v-next-unified-ui]
     paths:
       - "android/**"
       - "drawlybot/**"
       - "requirements.txt"
       - ".github/workflows/android.yml"
   pull_request:
-    branches: [main]
+    branches: [main, v-next-unified-ui]
     paths:
       - "android/**"
       - "drawlybot/**"
@@ -159,9 +159,37 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
           DEV_APK="android/developer/build/outputs/apk/release/developer-release.apk"
+          LOGS_APK="android/logviewer/build/outputs/apk/release/logviewer-release.apk"
           test -s "$DEV_APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$DEV_APK"
-          sha256sum "$DEV_APK"
+          test -s "$LOGS_APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          MAIN_CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n1)"
+          DEV_CERT="$("$APKSIGNER" verify --print-certs "$DEV_APK" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n1)"
+          LOGS_CERT="$("$APKSIGNER" verify --print-certs "$LOGS_APK" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n1)"
+          test -n "$MAIN_CERT" && test "$MAIN_CERT" = "$DEV_CERT" && test "$MAIN_CERT" = "$LOGS_CERT"
+          "$APKSIGNER" verify --verbose --print-certs "$DEV_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$LOGS_APK"
+          mkdir -p dist/DrawlyBot-vNext
+          cp "$APK" dist/DrawlyBot-vNext/DrawlyBot.apk
+          cp "$DEV_APK" dist/DrawlyBot-vNext/DrawlyBot-Developer.apk
+          cp "$LOGS_APK" dist/DrawlyBot-vNext/DrawlyBot-Logs.apk
+          (cd dist/DrawlyBot-vNext && sha256sum *.apk > SHA256SUMS.txt)
+          cat > dist/DrawlyBot-vNext/RELEASE-NOTES.txt <<'EOF'
+          DrawlyBot vNext — release candidate
+          Contains the main app, Developer companion, and Logs companion.
+          All APKs are release-signed with the same replacement certificate.
+          Install only after reviewing the signing certificate and testing on a real device.
+          EOF
+          (cd dist && zip -qr DrawlyBot-vNext-3-APKs.zip DrawlyBot-vNext)
+          sha256sum dist/DrawlyBot-vNext-3-APKs.zip
+      - name: Upload final three-APK archive
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawlyBot-vNext-three-APKs
+          path: dist/DrawlyBot-vNext-3-APKs.zip
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload signed release APK
         if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
