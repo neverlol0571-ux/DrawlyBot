@@ -61,3 +61,10 @@ Android builds should be validated through the Android workflow, and the generat
 6. Connect the web UI only after the API and authorization tests pass.
 
 The web design foundation must not be presented as a functioning admin panel until those checks are complete.
+
+
+## Read-only web status API
+
+The web-admin Edge Function accepts the `status` action after validating Telegram Mini App `initData` and resolving the developer/client role from server-only allowlists. It calls `public.drawlybot_web_status()` using the server-side Supabase service-role key. The SQL function returns only device presence, app version, reported service state, and lease/control metadata; it omits device credentials and error payloads.
+
+The RPC is executable by `service_role` only. It is not granted to `anon` or `authenticated`. The Edge Function is source code only until its required secrets are configured and it is deployed. The web UI is still not connected to it.
