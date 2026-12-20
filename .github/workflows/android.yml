@@ -111,6 +111,11 @@ jobs:
           test -s "$DEV_APK"
           "$APKSIGNER" verify --verbose --print-certs "$DEV_APK"
           sha256sum "$DEV_APK"
+          LOGS_APK="android/logviewer/build/outputs/apk/debug/logviewer-debug.apk"
+          test -s "$LOGS_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$LOGS_APK"
+          sha256sum "$LOGS_APK"
+          sha256sum "$APK" "$DEV_APK" "$LOGS_APK" > android-apk-sha256.txt
       - name: Upload developer debug APK
         uses: actions/upload-artifact@v4
         with:
