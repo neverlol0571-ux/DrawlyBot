@@ -26,6 +26,7 @@ env:
   DRAWLYBOT_STORE_PASSWORD: ${{ secrets.DRAWLYBOT_STORE_PASSWORD }}
   DRAWLYBOT_KEY_ALIAS: ${{ secrets.DRAWLYBOT_KEY_ALIAS }}
   DRAWLYBOT_KEY_PASSWORD: ${{ secrets.DRAWLYBOT_KEY_PASSWORD }}
+  DRAWLYBOT_RELEASE_SIGNING_APPROVED: ${{ vars.DRAWLYBOT_RELEASE_SIGNING_APPROVED }}
   DRAWLYBOT_VERSION_CODE: ${{ github.run_number }}
 
 concurrency:
@@ -61,12 +62,12 @@ jobs:
             value="${!name:-}"
             if [[ -n "$value" ]]; then present=$((present + 1)); fi
           done
-          if [[ "$present" -eq "${#values[@]}" ]]; then
+          if [[ "$present" -eq "${#values[@]}" && "${DRAWLYBOT_RELEASE_SIGNING_APPROVED:-}" == "true" ]]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "Persistent release signing is configured."
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Release APK skipped: add all four DRAWLYBOT_* repository secrets. The debug build will still verify compilation, but it is not an installable update."
+            echo "::warning::Release APK skipped: release signing requires all four DRAWLYBOT_* secrets AND the repository Actions variable DRAWLYBOT_RELEASE_SIGNING_APPROVED=true after the replacement certificate has been independently reviewed. Debug APKs are CI-only."
           fi
       - name: Install Android SDK 35
         shell: bash
@@ -125,7 +126,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Prepare persistent release keystore
-        if: steps.signing.outputs.ready == 'true'
+        if: steps.signing.outputs.ready == 'true' && vars.DRAWLYBOT_RELEASE_SIGNING_APPROVED == 'true'
         shell: bash
         run: |
           set -euo pipefail
