@@ -57,7 +57,7 @@ class AndroidRuntimeTests(unittest.TestCase):
             requirements = json.loads(giveaway["requirements_json"])
             self.assertEqual(requirements["referral_chats"], ["https://t.me/referral_chat"])
             self.assertEqual(requirements["referral_bots"], ["https://t.me/referral_bot?start=abc"])
-            self.assertEqual(fake_bot.chat_lookups, ["@sponsor"])
+            self.assertEqual(fake_bot.chat_lookups, ["@sponsor", 111])
             self.assertEqual(len(fake_bot.member_checks), 1)
             self.assertTrue(giveaway["scheduled_close_at"])
 
