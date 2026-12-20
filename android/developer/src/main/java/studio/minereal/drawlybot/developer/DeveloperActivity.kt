@@ -32,12 +32,22 @@ class DeveloperActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(13, 11, 23)
+        window.navigationBarColor = android.graphics.Color.rgb(13, 11, 23)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFFFF7A36),
                 secondary = Color(0xFFB58CFF),
-                background = Color(0xFF0B0B12),
-                surface = Color(0xFF171722)
+                background = Color(0xFF0D0B17),
+                surface = Color(0xFF211B32),
+                surfaceVariant = Color(0xFF2A2340),
+                onSurfaceVariant = Color(0xFFB8AEC9),
+                tertiary = Color(0xFF8DDDB8),
+                outline = Color(0xFF514566)
+            ), shapes = Shapes(
+                small = RoundedCornerShape(12.dp),
+                medium = RoundedCornerShape(18.dp),
+                large = RoundedCornerShape(24.dp)
             )) {
                 DeveloperConsole(loadKey(), ::saveKey, ::loadCloudStatus)
             }
@@ -146,12 +156,12 @@ private fun DeveloperConsole(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("DRAWLYBOT", color = Color(0xFFFF7A36), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("Developer", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                Text("MINEREAL_STUDIO  /  CONTROL", color = Color(0xFFB99AFF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Text("Центр разработчика", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7).sp)
                 Text("Центр управления инфраструктурой", color = Color(0xFFAAA9BA), fontSize = 14.sp)
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF171722)),
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF211B32)),
                     shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Облачное подключение", color = Color.White, fontWeight = FontWeight.Bold)
