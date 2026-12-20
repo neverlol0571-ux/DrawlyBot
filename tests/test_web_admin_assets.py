@@ -8,8 +8,10 @@ import tempfile
 import unittest
 
 
-WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
+ROOT = Path(__file__).resolve().parents[1]
+WEB_ROOT = ROOT / "web"
 INDEX = WEB_ROOT / "index.html"
+EDGE_FUNCTION = ROOT / "supabase" / "functions" / "drawlybot-web-admin" / "index.ts"
 
 
 class InlineScriptParser(HTMLParser):
@@ -44,6 +46,7 @@ class WebAdminAssetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.html = INDEX.read_text(encoding="utf-8")
+        cls.edge = EDGE_FUNCTION.read_text(encoding="utf-8")
 
     def test_browser_bundle_contains_no_server_credentials(self):
         forbidden = (
@@ -59,12 +62,12 @@ class WebAdminAssetTests(unittest.TestCase):
 
     def test_navigation_is_enabled_in_both_sidebar_groups(self):
         self.assertIn('document.querySelectorAll(".nav").forEach', self.html)
-        self.assertIn('if(!p)return;', self.html)
+        self.assertIn("if(!p)return;", self.html)
 
     def test_live_diagnostics_use_only_returned_status_fields(self):
         self.assertIn("function renderSectionDetails(key)", self.html)
-        self.assertIn('control.lease_expires_at', self.html)
-        self.assertIn('d.is_online===true', self.html)
+        self.assertIn("control.lease_expires_at", self.html)
+        self.assertIn("d.is_online===true", self.html)
         self.assertIn("latestStatus=null", self.html)
 
     def test_only_read_only_status_action_is_requested(self):
@@ -77,6 +80,13 @@ class WebAdminAssetTests(unittest.TestCase):
         self.assertNotIn("localStorage", self.html)
         self.assertNotIn("sessionStorage", self.html)
         self.assertIn('cache:"no-store"', self.html)
+
+    def test_edge_function_audits_only_allowlisted_status_events(self):
+        self.assertIn("drawlybot_web_audit_event", self.edge)
+        self.assertIn('p_action: "status_viewed"', self.edge)
+        self.assertIn('p_outcome: outcome', self.edge)
+        self.assertIn('body.action !== "session" && body.action !== "status"', self.edge)
+        self.assertNotIn("body.action === \"start\"", self.edge)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is unavailable")
     def test_inline_javascript_syntax(self):
