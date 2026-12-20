@@ -5,8 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -22,6 +20,7 @@ class LogViewerActivity : Activity() {
     private lateinit var refresh: Button
     private lateinit var copyAll: Button
     private lateinit var shareLogs: Button
+    private lateinit var saveLogs: Button
 
     private fun panel(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
         GradientDrawable().apply {
@@ -81,26 +80,14 @@ class LogViewerActivity : Activity() {
             setOnClickListener { loadLogs() }
         }
 
-        copyAll = Button(this).apply {
-            text = "Скопировать всё"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            background = panel(Color.rgb(53, 42, 75), dp(13).toFloat(), Color.rgb(103, 82, 139))
-            setOnClickListener { copyLogs() }
-        }
-        shareLogs = Button(this).apply {
-            text = "Поделиться"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            background = panel(Color.rgb(53, 42, 75), dp(13).toFloat(), Color.rgb(103, 82, 139))
-            setOnClickListener { shareLogs() }
-        }
+        copyAll = actionButton("Копировать", "copy")
+        shareLogs = actionButton("Поделиться", "share")
+        saveLogs = actionButton("Сохранить TXT", "save")
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(copyAll, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
-            addView(shareLogs, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(6) })
+            addView(copyAll, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(4) })
+            addView(shareLogs, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginHorizontalCompat(dp(4)) })
+            addView(saveLogs, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(4) })
         }
 
         output = TextView(this).apply {
@@ -132,6 +119,26 @@ class LogViewerActivity : Activity() {
         loadLogs()
     }
 
+    private fun LinearLayout.LayoutParams.marginHorizontalCompat(value: Int) {
+        marginStart = value
+        marginEnd = value
+    }
+
+    private fun actionButton(label: String, action: String) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 11f
+        setTextColor(Color.WHITE)
+        background = panel(Color.rgb(53, 42, 75), dp(13).toFloat(), Color.rgb(103, 82, 139))
+        setOnClickListener {
+            when (action) {
+                "copy" -> copyLogs()
+                "share" -> shareLogs()
+                "save" -> saveLogsToFile()
+            }
+        }
+    }
+
     private fun safeLogs(): String {
         val raw = output.text?.toString().orEmpty()
         return raw
@@ -155,6 +162,29 @@ class LogViewerActivity : Activity() {
         startActivity(Intent.createChooser(intent, "Поделиться журналом"))
     }
 
+    private fun saveLogsToFile() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, "drawlybot-diagnostics.txt")
+        }
+        startActivityForResult(intent, REQUEST_SAVE_LOGS)
+    }
+
+    @Deprecated("Deprecated in Android, retained for compatibility with the current Activity implementation")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SAVE_LOGS || resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: return
+        try {
+            contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(safeLogs()) }
+                ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+            Toast.makeText(this, "Журнал сохранён", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка сохранения: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun loadLogs() {
         refresh.isEnabled = false
         refresh.text = "Загружаю…"
@@ -172,4 +202,8 @@ class LogViewerActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); if (::output.isInitialized) loadLogs() }
+
+    companion object {
+        private const val REQUEST_SAVE_LOGS = 4107
+    }
 }
