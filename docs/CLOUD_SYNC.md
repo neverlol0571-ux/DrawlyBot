@@ -61,7 +61,7 @@ The current function supports session authentication and a read-only `status` ac
 
 ## Current limitations
 
-- The web UI is a static design foundation, not a connected administrative panel.
+- The web UI contains a read-only status client for Telegram Mini Apps. Live status remains unavailable until the Edge Function is deployed and configured with server-side secrets and the exact HTTPS origin.
 - The Telegram Mini App function is an authentication scaffold, not a complete administration API.
 - Do not infer that a successful Python CI run verifies Android compilation or APK signing.
 - Do not enable browser-based control until authenticated endpoints, server-side role enforcement, and audit tests are complete.
@@ -76,3 +76,8 @@ Migration `20261220212904_drawlybot_web_status_rpc` adds `public.drawlybot_web_s
 It deliberately excludes device authentication hashes, Telegram tokens, raw errors, user records, and command payloads. The function uses a fixed empty search path and is executable only by `service_role`; execution is revoked from `PUBLIC`, `anon`, and `authenticated`.
 
 The web-admin Edge Function's `status` action first validates signed Telegram Mini App data and the server-side developer/client allowlist, then invokes this RPC with the server-side service-role key. No service-role key is returned to the browser. The function has not yet been deployed, and the static web UI is not connected.
+
+
+## Web UI status client
+
+`web/index.html` now calls the authenticated Edge Function with Telegram Mini App `initData` and requests only the read-only `status` action. It renders returned device names, versions, heartbeat times, online status, and desired service state using DOM text nodes. It does not store credentials or cache private API responses. The UI displays an unavailable state if opened outside Telegram or if the API is not deployed/configured.
