@@ -85,17 +85,35 @@ function parseIds(value: string | undefined): Set<string> {
 
 async function getWebStatus(): Promise<unknown> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!supabaseUrl || !serviceRoleKey) throw new Error("status_unavailable");
+  const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS") || "";
+  const legacyServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  let secretKey = legacyServiceRoleKey;
+  let useLegacyJwt = Boolean(legacyServiceRoleKey);
+  if (secretKeysRaw) {
+    try {
+      const secretKeys: unknown = JSON.parse(secretKeysRaw);
+      if (secretKeys && typeof secretKeys === "object" && !Array.isArray(secretKeys)) {
+        const defaultKey = (secretKeys as Record<string, unknown>).default;
+        if (typeof defaultKey === "string" && defaultKey.length > 0) {
+          secretKey = defaultKey;
+          useLegacyJwt = false;
+        }
+      }
+    } catch {
+      throw new Error("status_unavailable");
+    }
+  }
+  if (!supabaseUrl || !secretKey) throw new Error("status_unavailable");
+  const authHeaders: Record<string, string> = {
+    "apikey": secretKey,
+    "Content-Type": "application/json",
+  };
+  if (useLegacyJwt) authHeaders["Authorization"] = `Bearer ${secretKey}`;
   const response = await fetch(
     `${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/drawlybot_web_status`,
     {
       method: "POST",
-      headers: {
-        "apikey": serviceRoleKey,
-        "Authorization": `Bearer ${serviceRoleKey}`,
-        "Content-Type": "application/json",
-      },
+      headers: authHeaders,
       body: "{}",
     },
   );
