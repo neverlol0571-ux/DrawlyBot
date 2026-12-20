@@ -50,11 +50,11 @@ class ChannelAnnouncementTests(unittest.TestCase):
             chat=SimpleNamespace(id=111),
         )
         self.bot._schedule_read_id(SimpleNamespace(text=str(self.giveaway_id), **admin.__dict__))
-        self.bot._schedule_read_year(SimpleNamespace(text="2026", **admin.__dict__), self.giveaway_id)
+        self.bot._schedule_read_year(SimpleNamespace(text="2027", **admin.__dict__), self.giveaway_id)
         self.bot._schedule_read_day_month(SimpleNamespace(text="20.12", **admin.__dict__), self.giveaway_id, 2026)
         self.bot._schedule_finish(SimpleNamespace(text="19:30", **admin.__dict__), self.giveaway_id, 2026, "20.12")
         giveaway = self.bot.db.get_giveaway_by_id(self.giveaway_id)
-        self.assertEqual(giveaway["scheduled_close_at"], "2026-12-20 16:30:00")
+        self.assertEqual(giveaway["scheduled_close_at"], "2027-12-20 16:30:00")
         self.assertTrue(self.bot.db.pending_channel_messages())
 
     def test_moscow_schedule_announcement_contains_deadline_and_details(self):
