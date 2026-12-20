@@ -57,21 +57,53 @@ class BotService : Service() {
         val cloudActive = cloudEnabled() && key.isNotBlank()
         when (intent?.action) {
             ACTION_DISCONNECT_CLOUD -> {
-                securePrefs().edit().putBoolean("cloud_sync_enabled", false).apply()
-                startForeground(NOTIFICATION_ID, notification("Останавливаем бота и безопасно отключаем облако…"))
-                // Never release the single-poller lease while this phone may still be polling Telegram.
-                stopPythonBot {
-                    cloudStop.set(true)
-                    Thread({
+                startForeground(NOTIFICATION_ID, notification("Останавливаем бота на ведущем устройстве перед отключением облака…"))
+                if (key.isBlank()) {
+                    publishStatus("Нет ключа облака · безопасное отключение невозможно")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    return START_STICKY
+                }
+                startCloudControl(key)
+                Thread({
+                    try {
+                        val client = CloudControlClient(key)
+                        val id = deviceId()
+                        val accepted = client.call("request", JSONObject()
+                            .put("command", "stop")
+                            .put("device_id", id)
+                            .put("device_name", Build.MODEL ?: "Android")
+                            .put("requested_by", id))
+                        if (!accepted.optBoolean("ok", false)) {
+                            throw IllegalStateException("Сервер не подтвердил остановку")
+                        }
+                        var stopped = false
+                        val deadline = System.currentTimeMillis() + 35_000L
+                        while (System.currentTimeMillis() < deadline && !stopped) {
+                            val snapshot = client.call("status", JSONObject().put("device_id", id))
+                            val control = snapshot.optJSONObject("control")
+                            val leaderId = control?.optString("leader_device_id").orEmpty()
+                            val desired = control?.optString("desired_state").orEmpty()
+                            stopped = desired == "stopped" && leaderId.isBlank()
+                            if (!stopped) Thread.sleep(1_000L)
+                        }
+                        if (!stopped) throw IllegalStateException("Остановка не подтверждена за 35 секунд; облако оставлено включённым")
+                        securePrefs().edit().putBoolean("cloud_sync_enabled", false).apply()
+                        cloudStop.set(true)
                         try { cloudThread?.join(10_000L) } catch (_: InterruptedException) { }
                         cloudLeader = false
                         handler.post {
-                            publishStatus("Бот остановлен · облако отключено")
+                            publishStatus("Бот остановлен на обоих устройствах · облако отключено")
                             stopForeground(STOP_FOREGROUND_REMOVE)
                             stopSelf(startId)
                         }
-                    }, "DrawlyBotCloudDisconnect").start()
-                }
+                    } catch (error: Exception) {
+                        securePrefs().edit().putBoolean("cloud_sync_enabled", true).apply()
+                        handler.post {
+                            publishStatus("Не удалось безопасно отключить облако: ${error.message ?: "ошибка связи"}. Синхронизация оставлена включённой.")
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                        }
+                    }
+                }, "DrawlyBotCloudDisconnect").start()
             }
             ACTION_PREPARE_RESTORE -> {
                 preparingRestore = true
