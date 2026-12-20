@@ -80,7 +80,7 @@ class LogViewerActivity : Activity() {
             setOnClickListener { loadLogs() }
         }
 
-        copyAll = actionButton("Копировать", "copy")
+        copyAll = actionButton("Копировать всё", "copy")
         shareLogs = actionButton("Поделиться", "share")
         saveLogs = actionButton("Сохранить TXT", "save")
         val actions = LinearLayout(this).apply {
@@ -140,13 +140,16 @@ class LogViewerActivity : Activity() {
     }
 
     private fun safeLogs(): String {
-        val raw = output.text?.toString().orEmpty()
-        return raw
-            .replace(Regex("(?i)(bot[_ -]?token|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret)(\\s*[:=]\\s*)[^\\s,;]+"), "$1$2[СКРЫТО]")
-            .replace(Regex("\\b[0-9]{6,12}:[A-Za-z0-9_-]{20,}\\b"), "[TELEGRAM_TOKEN СКРЫТ]")
-            .ifBlank { "Журнал пуст." }
+        var safe = output.text?.toString().orEmpty()
+        safe = safe.replace(
+            Regex("(?i)(bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)(\\s*[:=]\\s*|\\s+bearer\\s+)[^\\s,;]+"),
+            "$1=[СКРЫТО]"
+        )
+        safe = safe.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [СКРЫТО]")
+        safe = safe.replace(Regex("\\b[0-9]{6,12}:[A-Za-z0-9_-]{20,}\\b"), "[TELEGRAM_TOKEN СКРЫТ]")
+        safe = safe.replace(Regex("(?i)([?&](?:token|key|secret|password|auth)=)[^&\\s]+"), "$1[СКРЫТО]")
+        return safe.ifBlank { "Журнал пуст." }
     }
-
     private fun copyLogs() {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("DrawlyBot logs", safeLogs()))
