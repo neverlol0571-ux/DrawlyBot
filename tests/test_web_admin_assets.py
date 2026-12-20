@@ -81,7 +81,7 @@ class WebAdminAssetTests(unittest.TestCase):
         self.assertNotIn("sessionStorage", self.html)
         self.assertIn('cache:"no-store"', self.html)
 
-    def test_edge_function_audits_only_allowlisted_status_events(self):
+    def test_edge_function_has_developer_only_audit_reader(self):
         self.assertIn("drawlybot_web_audit_event", self.edge)
         self.assertIn('p_action: "status_viewed"', self.edge)
         self.assertIn('p_outcome: outcome', self.edge)
