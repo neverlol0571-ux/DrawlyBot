@@ -27,6 +27,17 @@ import java.util.concurrent.Executors
 private const val CLOUD_ENDPOINT =
     "https://fiutbhvdgrndtntdtojq.supabase.co/functions/v1/drawlybot-sync"
 
+private fun safeDisplay(raw: String, limit: Int = 160): String {
+    var value = raw.filter { it == '\n' || it == '\t' || it >= ' ' }.take(limit)
+    value = value.replace(
+        Regex("(?i)(bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)(\\s*[:=]\\s*|\\s+bearer\\s+)[^\\s,;]+"),
+        "$1=[СКРЫТО]"
+    )
+    value = value.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [СКРЫТО]")
+    value = value.replace(Regex("\\b[0-9]{6,12}:[A-Za-z0-9_-]{20,}\\b"), "[TELEGRAM_TOKEN СКРЫТ]")
+    return value
+}
+
 class DeveloperActivity : ComponentActivity() {
     private val io = Executors.newSingleThreadExecutor()
 
@@ -100,19 +111,19 @@ class DeveloperActivity : ComponentActivity() {
                             for (i in 0 until devicesJson.length()) {
                                 val item = devicesJson.optJSONObject(i) ?: continue
                                 add(DeviceStatus(
-                                    name = item.optString("device_name", item.optString("device_id", "Устройство")),
-                                    platform = item.optString("platform", "—"),
-                                    state = item.optString("bot_state", "неизвестно"),
+                                    name = safeDisplay(item.optString("device_name", item.optString("device_id", "Устройство")), 80),
+                                    platform = safeDisplay(item.optString("platform", "—"), 40),
+                                    state = safeDisplay(item.optString("bot_state", "неизвестно"), 40),
                                     online = item.optBoolean("is_online", false),
-                                    seen = item.optString("last_seen_at", "—"),
-                                    error = item.optString("last_error", "")
+                                    seen = safeDisplay(item.optString("last_seen_at", "—"), 60),
+                                    error = safeDisplay(item.optString("last_error", ""), 240)
                                 ))
                             }
                         }
                     }
                     CloudStatus(
-                        desiredState = control.optString("desired_state", "неизвестно"),
-                        leader = control.optString("leader_device_id", "нет"),
+                        desiredState = safeDisplay(control.optString("desired_state", "неизвестно"), 40),
+                        leader = safeDisplay(control.optString("leader_device_id", "нет"), 80),
                         generation = control.optInt("generation", 0),
                         devices = devices
                     )
