@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:allowBackup="false" android:label="DrawlyBot Developer"
+    <application android:allowBackup="false" android:icon="@drawable/drawlybot_icon" android:roundIcon="@drawable/drawlybot_icon" android:label="DrawlyBot Developer"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".DeveloperActivity" android:exported="true">
             <intent-filter>
