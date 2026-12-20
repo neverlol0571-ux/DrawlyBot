@@ -14,7 +14,7 @@
         </activity>
         <service android:name=".BotService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Long-running user-requested Telegram bot polling and giveaway management" />
+                android:value="Long-running user-requested community administration service" />
         </service>
     </application>
 </manifest>
