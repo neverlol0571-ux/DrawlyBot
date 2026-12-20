@@ -23,7 +23,7 @@ The web panel and future server APIs must not provide prize-draw creation or ope
 - Role membership is read from server-only environment configuration. A browser-supplied Telegram ID is never sufficient.
 - Every future API operation must independently verify the signed initData and enforce its role server-side.
 - Never put Telegram bot tokens, Supabase service-role keys, or the shared Android device-control key in browser code.
-- The web UI now contains a read-only status client that submits Telegram `initData` to the authenticated Edge Function. It remains non-operational until the function is deployed with its required server-side secrets and the exact web origin is configured.
+- The web UI contains a read-only status client. It remains non-operational until the Edge Function is deployed with its required server-side secrets and the exact web origin is configured.
 - Keep the single-active-poller lease invariant for the Android service. A standby phone must not start a second Telegram polling loop.
 - Backups and logs must not include Telegram credentials or other secrets.
 
@@ -37,7 +37,18 @@ Required server environment variables:
 - `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric Telegram IDs
 - `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin
 
-The current function authenticates a Telegram Mini App session and supports a read-only `status` action. It returns device/lease status after server-side role resolution. It does not expose administrative commands and is not yet deployed.
+The function authenticates a Telegram Mini App session and supports a read-only `status` action. It returns device/lease status after server-side role resolution. It does not expose administrative commands and is not yet deployed.
+
+## Audit log
+
+Migration: `20261220223737_drawlybot_web_admin_audit_log.sql`.
+
+- Records only successful or unavailable read-only status requests.
+- Stores Telegram administrator ID, resolved server-side role, action, outcome and server timestamp.
+- Does not store initData, bot tokens, device credentials, IP addresses, request bodies or arbitrary client-supplied details.
+- The table has RLS enabled and no direct table grants to API roles. Writes go through a narrowly scoped RPC available only to `service_role`.
+- The Edge Function makes a best-effort audit write. A temporary audit failure does not expose internal errors or break the read-only status response.
+- A secure, role-filtered audit-log reader is not implemented yet; the browser must not query the table directly.
 
 ## Acceptance checks
 
