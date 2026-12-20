@@ -23,7 +23,7 @@ The web panel and future server APIs must not provide prize-draw creation or ope
 - Role membership is read from server-only environment configuration. A browser-supplied Telegram ID is never sufficient.
 - Every future API operation must independently verify the signed initData and enforce its role server-side.
 - Never put Telegram bot tokens, Supabase service-role keys, or the shared Android device-control key in browser code.
-- The web UI remains a design foundation until a complete authenticated API and role checks are implemented.
+- The web UI now contains a read-only status client that submits Telegram `initData` to the authenticated Edge Function. It remains non-operational until the function is deployed with its required server-side secrets and the exact web origin is configured.
 - Keep the single-active-poller lease invariant for the Android service. A standby phone must not start a second Telegram polling loop.
 - Backups and logs must not include Telegram credentials or other secrets.
 
@@ -37,7 +37,7 @@ Required server environment variables:
 - `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric Telegram IDs
 - `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin
 
-The current function only authenticates a session and returns a role with generic permissions. It does not expose administrative data or commands and is not yet deployed.
+The current function authenticates a Telegram Mini App session and supports a read-only `status` action. It returns device/lease status after server-side role resolution. It does not expose administrative commands and is not yet deployed.
 
 ## Acceptance checks
 
