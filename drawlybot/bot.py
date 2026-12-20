@@ -26,9 +26,19 @@ class DrawlyBot:
     def is_admin(self, user_id):
         return user_id in self.config.admin_ids
 
-    def contact_url(self):
-        name = self.config.client_username
-        return f"https://t.me/{name}" if name else None
+    def contact_url(self, user_id=None):
+        """Return the selected admin's own public Telegram URL, never a global client URL."""
+        if user_id == self.config.developer_id:
+            name = self.config.developer_username
+        elif user_id == self.config.client_id:
+            name = self.config.client_username
+        else:
+            name = ""
+        if name:
+            return f"https://t.me/{name.lstrip('@')}"
+        if user_id in self.config.admin_ids:
+            return f"tg://user?id={int(user_id)}"
+        return None
 
     def _admin_only(self, message):
         if not self.is_admin(message.from_user.id):
