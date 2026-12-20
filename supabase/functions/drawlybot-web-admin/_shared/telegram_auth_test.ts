@@ -49,9 +49,11 @@ Deno.test("rejects missing or malformed user identity", async () => {
   const missing = await signedData({ auth_date: String(now) });
   const malformed = await signedData({ auth_date: String(now), user: "{" });
   const invalidId = await signedData({ auth_date: String(now), user: JSON.stringify({ id: 0 }) });
+  const nullUser = await signedData({ auth_date: String(now), user: "null" });
   await assertRejects(() => verifyTelegramInitData(missing, token, now), Error, "missing_user");
   await assertRejects(() => verifyTelegramInitData(malformed, token, now), Error, "invalid_user");
   await assertRejects(() => verifyTelegramInitData(invalidId, token, now), Error, "invalid_user_id");
+  await assertRejects(() => verifyTelegramInitData(nullUser, token, now), Error, "invalid_user");
 });
 
 Deno.test("rejects malformed hash and oversized input", async () => {
