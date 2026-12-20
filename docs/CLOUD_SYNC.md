@@ -65,3 +65,14 @@ The current function supports session authentication only. It validates Telegram
 - The Telegram Mini App function is an authentication scaffold, not a complete administration API.
 - Do not infer that a successful Python CI run verifies Android compilation or APK signing.
 - Do not enable browser-based control until authenticated endpoints, server-side role enforcement, and audit tests are complete.
+
+
+## Read-only web status RPC
+
+Migration `20261220212904_drawlybot_web_status_rpc` adds `public.drawlybot_web_status()`. It returns only:
+- Device identifier/name, platform, app version, heartbeat-derived online status, reported service state, and timestamps.
+- Desired service state, current generation, lease owner, lease expiry, and control update time.
+
+It deliberately excludes device authentication hashes, Telegram tokens, raw errors, user records, and command payloads. The function uses a fixed empty search path and is executable only by `service_role`; execution is revoked from `PUBLIC`, `anon`, and `authenticated`.
+
+The web-admin Edge Function's `status` action first validates signed Telegram Mini App data and the server-side developer/client allowlist, then invokes this RPC with the server-side service-role key. No service-role key is returned to the browser. The function has not yet been deployed, and the static web UI is not connected.
