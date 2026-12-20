@@ -57,6 +57,10 @@ class WebAdminAssetTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertNotIn(marker, self.html)
 
+    def test_navigation_is_enabled_in_both_sidebar_groups(self):
+        self.assertIn('document.querySelectorAll(".nav").forEach', self.html)
+        self.assertIn('if(!p)return;', self.html)
+
     def test_only_read_only_status_action_is_requested(self):
         self.assertIn('action:"status"', self.html)
         self.assertNotIn('action:"start"', self.html)
