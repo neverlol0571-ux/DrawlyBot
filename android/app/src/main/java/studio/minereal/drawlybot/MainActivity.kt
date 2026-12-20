@@ -272,6 +272,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 var token by remember { mutableStateOf(prefs.getString("bot_token", "").orEmpty()) }
                 var developer by remember { mutableStateOf(prefs.getString("developer_id", "").orEmpty()) }
+                var developerUsername by remember { mutableStateOf(prefs.getString("developer_username", "").orEmpty()) }
                 var client by remember { mutableStateOf(prefs.getString("client_id", "").orEmpty()) }
                 var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
                 var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
@@ -373,7 +374,7 @@ class MainActivity : ComponentActivity() {
                                     if (token.isBlank() || d == null || c == null || d <= 0 || c <= 0 || d == c) {
                                         message = "Проверь токен и два разных числовых Telegram ID"
                                     } else {
-                                        prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).putString("cloud_control_key", cloudKey.trim()).apply()
+                                        prefs.edit().putString("bot_token", token.trim()).putString("developer_id", d.toString()).putString("developer_username", developerUsername.trim().removePrefix("@")).putString("client_id", c.toString()).putString("client_username", username.trim().removePrefix("@")).putString("public_channel", channel.trim()).putString("cloud_control_key", cloudKey.trim()).apply()
                                         ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_START))
                                         status = "Подключаем Telegram…"
                                     }
@@ -664,6 +665,7 @@ class MainActivity : ComponentActivity() {
                                 Text("⚙️ Настройки и роли", style = MaterialTheme.typography.titleLarge)
                                 OutlinedTextField(token, { token = it }, label = { Text("Токен Telegram-бота") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(developer, { developer = it.filter(Char::isDigit) }, label = { Text("Telegram ID разработчика") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(developerUsername, { developerUsername = it.trim().removePrefix("@") }, label = { Text("Username разработчика (без @)") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(client, { client = it.filter(Char::isDigit) }, label = { Text("Telegram ID заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(username, { username = it.removePrefix("@") }, label = { Text("Username заказчика") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(channel, { channel = it }, label = { Text("ID каналов через запятую (бот — администратор)") }, modifier = Modifier.fillMaxWidth())
