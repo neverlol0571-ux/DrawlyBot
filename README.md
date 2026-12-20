@@ -1,95 +1,63 @@
-# DrawlyBot
+# DrawlyBot Control Center
 
-Локальная система управления Telegram-розыгрышами.
+DrawlyBot is being maintained here as a general-purpose administration and device-operations project. The supported development scope is limited to device health, secure administrator identity, service diagnostics, system messages, settings, audit records, and safe backup handling.
 
-## Возможности
-- Два администратора: разработчик и заказчик; права задаются через Telegram ID.
-- Уникальные deep-link ссылки для каждого розыгрыша.
-- Регистрация с неизменяемым порядковым номером в рамках розыгрыша.
-- Защита от повторной регистрации и конкурентного выделения одинаковых номеров через SQLite-транзакцию.
-- Закрытие набора и отдельный запуск подведения итогов с задержкой (по умолчанию 5 минут). Срок жеребьёвки хранится в SQLite и восстанавливается после перезапуска бота.
-- Повторные попытки после временных ошибок планируются с увеличивающейся задержкой (до 5 минут); причина последней ошибки и число попыток сохраняются в базе.
-- Проверка целостности результата: нельзя записать постороннего участника, повторить одного победителя или превысить заданное число победителей.
-- Выбор победителей через Python `secrets`; AI не участвует в выборе.
-- Публикация результатов в публичный Telegram-канал при настройке `PUBLIC_RESULTS_CHAT_ID`; без него бот предупреждает администраторов, что результаты пока не опубликованы публично.
-- Публичные итоги записываются в SQLite-outbox в одной транзакции с фиксацией победителей; при временной ошибке публикация повторяется с увеличивающейся задержкой и переживает перезапуск.
-- Поддерживается несколько Telegram-каналов через `PUBLIC_CHANNEL_IDS`; напоминания о закрытии и итоги доставляются в каждый канал с отдельной очередью повторных отправок.
-- Автоматическое закрытие набора по московскому времени: напоминания за 60, 50, 40, 30, 20, 10, 5, 3 и 1 минуту; затем закрытие и автоматическое подведение итогов через заданную задержку.
-- Личные уведомления победителям записываются в SQLite-outbox атомарно с результатами; временные ошибки повторяются.
-- Админ-панель, статистика, CSV-экспорт участников и рассылка.
-- Список получателей рассылки формируется из пользователей, которые сами запускали бота.
+Legacy application components may remain in the repository, but this documentation does not describe or support prize-draw workflows, participant handling, or winner selection. Those features are outside the maintained scope.
 
-## Запуск
-1. Скопируйте `.env.example` в `.env`.
-2. Заполните `BOT_TOKEN`, `DEVELOPER_TELEGRAM_ID`, `CLIENT_TELEGRAM_ID`, `CLIENT_USERNAME`.
-3. Если публикации должны идти в несколько каналов, задайте `PUBLIC_CHANNEL_IDS` через запятую (например, `@channel_one,-1001234567890`); `PUBLIC_RESULTS_CHAT_ID` оставлен для обратной совместимости. Добавьте бота в администраторы каждого канала с правом публикации.
-4. Установите зависимости: `python -m pip install -r requirements.txt`.
-5. Запустите: `python -m drawlybot`.
+## Current components
 
-Токен и реальные Telegram ID не коммитьте в Git.
+- `android/` — Android companion application sources and foreground device-control service.
+- `android/developer/` — developer companion module.
+- `android/logviewer/` — companion log viewer.
+- `web/` — responsive Control Center design foundation and static PWA shell. It is not a live administrative panel and has no administrative API connection.
+- `supabase/functions/drawlybot-web-admin/` — Telegram Mini App authentication scaffold. It verifies signed `initData` and resolves roles from server-only allowlists. It currently supports session authentication only.
+- `docs/APPROVED_NEXT_PHASE.md` — supported scope and security acceptance criteria.
+- `docs/CLOUD_SYNC.md` — device-control architecture and rollout notes.
 
-## Команды
-- `/start` — регистрация пользователя и переход по ссылке розыгрыша.
-- `/panel` — панель администратора.
-- `/new` — создать розыгрыш пошагово: название, число победителей (1–100), описание или `/skip`; `/cancel` отменяет текущий мастер создания.
-- `/close` — закрыть последний открытый розыгрыш; `/close 12` — закрыть розыгрыш с указанным ID.
-- `/schedule 12 2026-12-20 19:30` — назначить автоматическое закрытие розыгрыша №12 на указанную дату и время Москвы (UTC+3).
-- `/unschedule 12` — отменить назначенное автоматическое закрытие.
-- `/draw` — начать подведение итогов последнего закрытого розыгрыша; `/draw 12` — запустить жеребьёвку для указанного ID.
-- `/stats` — статистика.
-- `/export` — CSV участников последнего розыгрыша; `/export 12` — экспорт розыгрыша с указанным ID.
-- `/broadcast` — текстовая рассылка пользователям, которые запускали бота.
-- `/confirm ID` — победитель подтверждает получение выигрыша в пределах установленного срока (по умолчанию 48 часов).
-- `/deadline ID часы` — изменить срок подтверждения (1–720 часов).
-- `/claims ID` — посмотреть статусы подтверждения победителей.
-- `/reserves ID` — посмотреть резервных кандидатов.
-- `/nextwinner ID` — назначить следующего резервного кандидата после истечения срока подтверждения.
-- `/appeal ID причина` — участник подаёт обращение по розыгрышу.
-- `/appeals` — очередь открытых обращений для администратора.
-- `/resolve ID комментарий` и `/reject ID причина` — рассмотреть или отклонить обращение.
+## Security model
 
-## Новые функции розыгрышей
-- При закрытии набора (вручную или автоматически) бот фиксирует неизменяемый снимок допущенных участников и его SHA-256. Жеребьёвка использует этот снимок.
-- В одной случайной выборке выбираются основные и до пяти резервных победителей. Резерв не может содержать повторного кандидата.
-- Срок подтверждения выигрыша по умолчанию — 48 часов; напоминание отправляется в середине срока. Истечение срока не меняет победителя автоматически.
-- Замена просроченного победителя выполняется администратором командой `/nextwinner ID` и записывается в аудит.
-- Обращения участников и решения администраторов сохраняются в SQLite и синхронизируются между устройствами.
-- Android-панель содержит управление сроком, просмотр резервов и подтверждений, обработку обращений.
+- Telegram Mini App `initData` is verified on the server using the Telegram bot token.
+- Developer and client roles are resolved from server-side numeric Telegram ID allowlists.
+- Browser-supplied user IDs and permission arrays are not authorization evidence.
+- Every future API operation must independently authenticate the request and enforce its role server-side.
+- Never put a Telegram bot token, Supabase service-role key, or Android device-control key in browser assets.
+- Keep the single-active-poller lease invariant: two devices must never run the same Telegram polling session concurrently.
+- Backups and diagnostic exports must exclude credentials and secret values.
 
-## Android-приложение
-Исходный Android-проект находится в папке `android/`. Это отдельное приложение на Kotlin с foreground service и встроенным Python 3.11 через Chaquopy; Termux не требуется. Токен бота и ключ облачного управления хранятся в зашифрованных настройках Android, SQLite-база — в приватном каталоге приложения. В приложении доступны управление ботом, статистика, экспорт и восстановление SQLite-копии. Секреты в файл резервной копии не включаются.
+## Authentication environment
 
-## DrawlyBot Developer
-Отдельный модуль владельца проекта находится в `android/developer/` и собирается как самостоятельный APK с package ID `studio.minereal.drawlybot.developer`. Первая итерация подключается к облаку и показывает состояние системы, активного лидера и зарегистрированные устройства. Облачный ключ хранится в Android EncryptedSharedPreferences. Команды запуска/остановки пока не отправляются: существующий сервер использует общий ключ устройств и ещё не проверяет отдельную роль разработчика. Управляющие действия будут включены после серверной RBAC-авторизации и аудита.
+The Edge Function requires these server-side environment variables:
 
-## Подпись и обновления Android
-Для распространяемых обновлений используется только release APK с постоянным сертификатом подписи. GitHub Actions проверяет наличие всех четырёх секретов и останавливает сборку, если они не настроены:
-- `DRAWLYBOT_KEYSTORE_BASE64` — Base64 содержимого JKS;
-- `DRAWLYBOT_STORE_PASSWORD` — пароль хранилища;
-- `DRAWLYBOT_KEY_ALIAS` — alias ключа;
-- `DRAWLYBOT_KEY_PASSWORD` — пароль ключа.
+- `TELEGRAM_BOT_TOKEN`
+- `DRAWLYBOT_DEVELOPER_IDS` — comma-separated numeric Telegram IDs.
+- `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric Telegram IDs.
+- `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin allowed to call the function.
 
-Добавьте их в Settings → Secrets and variables → Actions репозитория GitHub. Не помещайте JKS, пароли или токены в Git. Debug APK — только CI-файл для диагностики, не устанавливайте его поверх release APK. После установки первой версии с постоянной подписью последующие APK с тем же applicationId и ключом устанавливаются поверх и сохраняют приватные данные приложения.
+The authentication scaffold is not considered deployed until these values are configured securely and the function is deployed. It currently returns a verified session and role only; it does not expose administrative data or commands.
 
-Сборка Android в GitHub Actions: [последние запуски](https://github.com/neverlol0571-ux/DrawlyBot/actions/workflows/android.yml). Успешная CI-сборка не заменяет проверку на реальном телефоне.
+## CI and Android builds
 
-## Облачное управление двумя устройствами
-Облачный контур использует авторизацию по хешу ключа, heartbeat/lease и выбор одного активного лидера Telegram polling. Второе устройство остаётся резервным; одновременно два устройства не должны опрашивать Telegram одним токеном. Снимки розыгрышей, участников, победителей и расписания синхронизируются периодически, поэтому при внезапном отказе возможна потеря изменений, ещё не попавших в очередной снимок. Перед подключением нужно выполнить `supabase/setup-cloud-control.sql` в SQL Editor проекта Supabase, затем ввести один и тот же ключ на обоих устройствах. Не публикуйте ключ и токен бота.
+Python checks run through GitHub Actions. Android builds use `.github/workflows/android.yml` and are triggered by relevant Android or bot-source changes, or manually through GitHub Actions.
 
-## Важные ограничения и безопасность
-- Telegram Bot API не позволяет боту первым начать личный диалог: пользователь должен сам открыть бота и нажать Start.
-- Статистика активности показывает пользователей, запускавших бота за последние 7 дней, а не онлайн-статус.
-- SQLite хранит данные локально; для надёжной работы устройство должно оставаться включённым, а приложению нужно разрешить работу в фоне.
-- Реальная AI-модель пока не подключена. Она не нужна для честного выбора победителя.
-- Для Android 14+ используется foreground service типа `specialUse`; перед публикацией в Google Play потребуется проверить соответствие правилам фоновых служб.
+A successful Python workflow is not evidence that an APK was built. A successful debug APK build is not a signed release. Release APKs require a persistent signing key configured as GitHub Actions secrets. Never commit keystores, passwords, bot tokens, or cloud keys.
 
-## Тесты
-`python -m unittest discover -s tests -v`
+## Local checks
 
-## Веб-панель и следующий этап
+Run Python tests with:
 
-- Дизайн-основа лёгкого DrawlyBot Control Center находится в `web/index.html`.
-- Подтверждённый пользователем объём функций и требования к сайту описаны в `docs/APPROVED_NEXT_PHASE.md`.
-- Веб-интерфейс пока не подключён к административному API и не должен публиковаться как рабочая панель до серверной Telegram-авторизации и проверки ролей.
-- Облачная очередь команд использует generation-safe handoff; описание и ограничения — в `docs/CLOUD_SYNC.md`.
+```bash
+python -m unittest discover -s tests -v
+```
 
+Android builds should be validated through the Android workflow, and the generated artifact should be checked for the intended application ID and signing certificate before installation.
+
+## Next development focus
+
+1. Complete server-side role enforcement for generic administration endpoints.
+2. Add authenticated, read-only device and service status.
+3. Add audited generic settings and system-message operations.
+4. Implement safe backup metadata and integrity checks without exposing secrets.
+5. Validate two-device lease handoff and recovery.
+6. Connect the web UI only after the API and authorization tests pass.
+
+The web design foundation must not be presented as a functioning admin panel until those checks are complete.
