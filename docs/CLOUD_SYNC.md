@@ -31,3 +31,21 @@ Supported actions:
 - One device must hold the lease at a time. Never run two Telegram polling loops for the same bot token concurrently.
 - A stopped bot still needs the lightweight control service alive if it must receive remote start commands. The app must distinguish “bot stopped” from “cloud control agent stopped”.
 
+
+## Generation-safe command handoff (2026-12-21)
+
+The live control RPC now tracks a monotonically increasing `generation` on every command:
+- A new start/stop/restart request supersedes older pending or claimed commands without deleting their audit rows.
+- Poll only returns a command from the current generation.
+- Completion is accepted only for the current generation.
+- A start/restart request from a standby device is rejected while another device has a fresh heartbeat reporting the bot as running.
+- A stopped bot with no pending command releases its lease, so either paired device can become the next leader.
+- Status derives `is_online` from a recent heartbeat (30-second window), rather than trusting a stale stored boolean.
+- The Android service reports final bot state before lease release and stops its local poller after repeated cloud failures before the lease can expire.
+- Disabling cloud control now requests and waits for a confirmed global stop. If confirmation fails, cloud control stays enabled.
+
+The migration was applied to the live project on 2026-12-21. Old pending/claimed commands were marked failed with a superseded reason, not deleted. Existing desired state and giveaway data were not reset.
+
+## Important operational constraint
+
+A browser must not receive the shared device-control key or Supabase service-role key. The web control center must authenticate the Telegram Mini App signature server-side and resolve developer/client roles from trusted server configuration. The web UI currently exists as a design foundation only; it is not connected to administrative APIs yet.
