@@ -44,7 +44,7 @@ Required server environment variables:
 - `DRAWLYBOT_CLIENT_IDS`
 - `DRAWLYBOT_WEB_ORIGIN`
 
-The current function supports session authentication only. It validates Telegram's signed initialization data, checks its age, and resolves a role from server-side allowlists. It does not yet expose device data, settings, messages, backups, audit records, or device commands. It has not been declared production-ready.
+The current function supports session authentication and a read-only `status` action. It validates Telegram's signed initialization data, checks its age, and resolves a role from server-side allowlists. The status action invokes the service-role-only status RPC; it does not expose settings, messages, backups, audit records, or device commands. The function has not been deployed and is not production-ready.
 
 ## Rollout checklist
 
