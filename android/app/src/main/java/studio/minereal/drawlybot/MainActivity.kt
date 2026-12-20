@@ -374,7 +374,11 @@ class MainActivity : ComponentActivity() {
                                     Metric("Розыгрыши", metrics.optInt("giveaways"))
                                     Metric("Регистрации", metrics.optInt("entries"))
                                 }
-                                Button(onClick = {
+                                val botRunningOnOtherDevice = status.contains("Бот работает на другом устройстве", ignoreCase = true)
+                                if (botRunningOnOtherDevice) {
+                                    Text("☁ Бот уже работает на втором телефоне. Запуск и перезапуск здесь заблокированы, чтобы не создать второй Telegram-поллер.", color = MaterialTheme.colorScheme.secondary)
+                                }
+                                Button(enabled = !botRunningOnOtherDevice, onClick = {
                                     val d = developer.toLongOrNull(); val c = client.toLongOrNull()
                                     if (token.isBlank() || d == null || c == null || d <= 0 || c <= 0 || d == c) {
                                         message = "Проверь токен и два разных числовых Telegram ID"
@@ -392,7 +396,7 @@ class MainActivity : ComponentActivity() {
                                     OutlinedButton(onClick = {
                                         ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, BotService::class.java).setAction(BotService.ACTION_RESTART))
                                         status = "Перезапуск…"
-                                    }, modifier = Modifier.weight(1f)) { Text("Перезапуск", maxLines = 1, softWrap = false) }
+                                    }, enabled = !botRunningOnOtherDevice, modifier = Modifier.weight(1f)) { Text("Перезапуск", maxLines = 1, softWrap = false) }
                                 }
                             }
                         }
