@@ -15,6 +15,7 @@ Legacy application components may remain in the repository, but this documentati
 - `tests/test_web_admin_assets.py` — browser asset security and inline JavaScript syntax checks.
 - `docs/APPROVED_NEXT_PHASE.md` — supported scope and security acceptance criteria.
 - `docs/CLOUD_SYNC.md` — device-control architecture and rollout notes.
+- `docs/ANDROID_SIGNING_RECOVERY.md` — signing-key incident status and safe Android release recovery gates.
 
 ## Current status
 
