@@ -1,6 +1,9 @@
 package studio.minereal.drawlybot.logviewer
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -8,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,6 +20,8 @@ import android.net.Uri
 class LogViewerActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var refresh: Button
+    private lateinit var copyAll: Button
+    private lateinit var shareLogs: Button
 
     private fun panel(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
         GradientDrawable().apply {
@@ -75,6 +81,28 @@ class LogViewerActivity : Activity() {
             setOnClickListener { loadLogs() }
         }
 
+        copyAll = Button(this).apply {
+            text = "Скопировать всё"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(53, 42, 75), dp(13).toFloat(), Color.rgb(103, 82, 139))
+            setOnClickListener { copyLogs() }
+        }
+        shareLogs = Button(this).apply {
+            text = "Поделиться"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(53, 42, 75), dp(13).toFloat(), Color.rgb(103, 82, 139))
+            setOnClickListener { shareLogs() }
+        }
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(copyAll, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
+            addView(shareLogs, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(6) })
+        }
+
         output = TextView(this).apply {
             textSize = 12f
             typeface = Typeface.create("monospace", Typeface.NORMAL)
@@ -97,10 +125,34 @@ class LogViewerActivity : Activity() {
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         root.addView(header)
-        root.addView(refresh, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
+        root.addView(refresh, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+        root.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
         root.addView(logCard, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         loadLogs()
+    }
+
+    private fun safeLogs(): String {
+        val raw = output.text?.toString().orEmpty()
+        return raw
+            .replace(Regex("(?i)(bot[_ -]?token|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret)(\\s*[:=]\\s*)[^\\s,;]+"), "$1$2[СКРЫТО]")
+            .replace(Regex("\\b[0-9]{6,12}:[A-Za-z0-9_-]{20,}\\b"), "[TELEGRAM_TOKEN СКРЫТ]")
+            .ifBlank { "Журнал пуст." }
+    }
+
+    private fun copyLogs() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("DrawlyBot logs", safeLogs()))
+        Toast.makeText(this, "Журнал скопирован (секреты скрыты)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareLogs() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "DrawlyBot — журнал диагностики")
+            putExtra(Intent.EXTRA_TEXT, safeLogs())
+        }
+        startActivity(Intent.createChooser(intent, "Поделиться журналом"))
     }
 
     private fun loadLogs() {
