@@ -9,6 +9,8 @@ val releaseSigningReady =
     !System.getenv("DRAWLYBOT_KEY_ALIAS").isNullOrBlank() &&
     !System.getenv("DRAWLYBOT_KEY_PASSWORD").isNullOrBlank()
 android {
+    // Reuse the primary app's exact icon asset so all companion apps share the brand.
+    sourceSets.getByName("main").res.srcDir("../app/src/main/res")
     namespace = "studio.minereal.drawlybot.developer"
     compileSdk = 35
     defaultConfig {
