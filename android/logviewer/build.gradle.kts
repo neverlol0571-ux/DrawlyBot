@@ -32,7 +32,7 @@ android {
         applicationId = "studio.minereal.drawlybot.logviewer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = maxOf(1, System.getenv("DRAWLYBOT_VERSION_CODE")?.toIntOrNull() ?: 1)
         versionName = "1.0.0"
     }
     compileOptions {
