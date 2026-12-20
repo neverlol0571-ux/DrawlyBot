@@ -43,6 +43,8 @@ jobs:
         run: deno check supabase/functions/drawlybot-web-admin/index.ts
       - name: Test Telegram Web App authentication
         run: deno test supabase/functions/drawlybot-web-admin/_shared/telegram_auth_test.ts
+      - name: Test web admin role resolution
+        run: deno test supabase/functions/drawlybot-web-admin/_shared/roles_test.ts
       - name: Install project dependencies
         run: python -m pip install -r requirements.txt
       - name: Verify dependency manifest
