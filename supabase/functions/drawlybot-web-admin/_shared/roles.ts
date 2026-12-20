@@ -5,7 +5,7 @@ export function parseTelegramIds(value: string | undefined): Set<string> {
     (value || "")
       .split(",")
       .map((part) => part.trim())
-      .filter((part) => /^\\d+$/.test(part) && Number.isSafeInteger(Number(part)) && Number(part) > 0),
+      .filter((part) => /^\d+$/.test(part) && Number.isSafeInteger(Number(part)) && Number(part) > 0),
   );
 }
 
@@ -14,7 +14,7 @@ export function resolveWebAdminRole(
   developerIds: ReadonlySet<string>,
   clientIds: ReadonlySet<string>,
 ): WebAdminRole {
-  if (!/^\\d+$/.test(userId) || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) {
+  if (!/^\d+$/.test(userId) || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) {
     return "denied";
   }
   if (developerIds.has(userId)) return "developer";
