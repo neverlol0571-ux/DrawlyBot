@@ -79,3 +79,17 @@
 - Сайт и Android используют один серверный источник настроек и одну модель ролей.
 - Два устройства проходят тесты: старт с каждого по очереди, блокировка второго старта, остановка, повторный запуск, потеря сети, возврат сети, просроченный lease и очередь устаревших команд.
 - Ни одна функция не считается готовой только по факту компиляции; нужны интеграционные проверки.
+
+## Web authentication foundation
+
+Source scaffold: `supabase/functions/drawlybot-web-admin/index.ts`.
+
+It validates Telegram Mini App `initData` server-side using the bot-token HMAC algorithm, rejects data older than 10 minutes, and resolves roles from server-only allowlists. It does not trust a Telegram ID supplied as a standalone browser field.
+
+Required server environment variables before deployment:
+- `TELEGRAM_BOT_TOKEN` — secret; never place in browser code or Git.
+- `DRAWLYBOT_DEVELOPER_IDS` — comma-separated numeric developer Telegram IDs.
+- `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric client Telegram IDs.
+- `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin allowed by CORS.
+
+This is authentication scaffolding only. It does not yet expose giveaway, participant, broadcast, backup, or device-control operations and must not be presented as a fully functional admin API. Every future operation must revalidate Telegram initData and enforce the role on the server, not trust the returned permissions array in JavaScript.
