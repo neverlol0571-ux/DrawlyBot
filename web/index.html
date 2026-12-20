@@ -79,7 +79,7 @@
       </div>
     </section>
     <section class="page-placeholder" id="placeholder">
-      <div class="placeholder-card"><div class="eyebrow">РАЗДЕЛ CONTROL CENTER</div><h2 id="placeholder-title">Раздел</h2><p id="placeholder-copy">Подключение раздела к общему серверному API ещё не включено. Все действия будут проверяться сервером по Telegram ID и роли администратора; общий облачный ключ в браузере не используется.</p><div id="placeholder-tags"></div><div class="notice">Это дизайн-основа интерфейса, а не работающая панель управления. Данные и команды не подменяются демонстрационными значениями.</div></div>
+      <div class="placeholder-card"><div class="eyebrow">РАЗДЕЛ CONTROL CENTER</div><h2 id="placeholder-title">Раздел</h2><p id="placeholder-copy">Подключение раздела к общему серверному API ещё не включено. Все действия будут проверяться сервером по Telegram ID и роли администратора; общий облачный ключ в браузере не используется.</p><div id="placeholder-tags"></div><div id="live-details"></div><div class="notice" id="placeholder-notice">Раздел использует только подтверждённые сервером сведения. Недоступные данные не заменяются демонстрационными значениями.</div></div>
     </section>
     <footer>DrawlyBot Control Center · Lightweight web UI · API connection pending · No secrets stored in browser</footer>
   </main>
@@ -105,6 +105,7 @@ document.querySelectorAll(".nav").forEach(nav=>nav.addEventListener("click",e=>{
  overview.classList.toggle("hide",key!=="overview");placeholder.classList.toggle("show",key!=="overview");
  document.getElementById("placeholder-title").textContent=p[0];
  document.getElementById("placeholder-copy").textContent=p[1];
+ renderSectionDetails(key);
  const tags=document.getElementById("placeholder-tags");tags.replaceChildren();
  p[2].forEach(value=>{const tag=document.createElement("span");tag.className="tag";tag.textContent=value;tags.append(tag);});
 }));
@@ -115,10 +116,13 @@ const deviceList=document.getElementById("device-list");
 const refreshButton=document.getElementById("refresh-status");
 const telegram=window.Telegram?.WebApp;
 let busy=false;
+let latestStatus=null;
 function setConnection(label){statusNode.textContent=label;}
 function renderStatus(payload){
  const status=payload?.status||{},devices=Array.isArray(status.devices)?status.devices:[];
  const control=status.control||{};
+ latestStatus=status;
+ renderSectionDetails(document.getElementById("placeholder").classList.contains("show")?document.querySelector(".nav button.active")?.dataset.page:"overview");
  const online=devices.filter(d=>d.is_online===true).length;
  document.getElementById("metric-devices").textContent=String(online);
  document.getElementById("metric-service").textContent=control.desired_state==="running"?"Запущен":control.desired_state==="stopped"?"Остановлен":"—";
@@ -135,6 +139,36 @@ function renderStatus(payload){
   const state=document.createElement("span");state.className="state "+(d.is_online?"":"off");state.textContent=d.is_online?"В сети": "Не в сети";
   card.append(left,state);deviceList.append(card);
  }
+}
+function renderSectionDetails(key){
+ const root=document.getElementById("live-details");root.replaceChildren();
+ if(!["analytics","devices"].includes(key)||!latestStatus)return;
+ const control=latestStatus.control||{},devices=Array.isArray(latestStatus.devices)?latestStatus.devices:[];
+ const rows=[];
+ if(key==="analytics"){
+  rows.push(["Желаемое состояние",control.desired_state||"Неизвестно"]);
+  rows.push(["Поколение команд",Number.isSafeInteger(Number(control.generation))?String(control.generation):"—"]);
+  rows.push(["Активный лидер",control.leader_device_id?"Назначен":"Не назначен"]);
+  rows.push(["Lease",control.lease_expires_at?new Date(control.lease_expires_at).toLocaleString():"Нет активной аренды"]);
+  rows.push(["Устройства онлайн",String(devices.filter(d=>d.is_online===true).length)]);
+ }else{
+  rows.push(["Поколение управления",Number.isSafeInteger(Number(control.generation))?String(control.generation):"—"]);
+  rows.push(["Состояние управления",control.desired_state||"Неизвестно"]);
+  rows.push(["Аренда лидера",control.lease_expires_at?new Date(control.lease_expires_at).toLocaleString():"Не активна"]);
+  rows.push(["Зарегистрировано устройств",String(devices.length)]);
+ }
+ const panel=document.createElement("div");panel.className="panel";panel.style.marginTop="18px";
+ const heading=document.createElement("h3");heading.textContent=key==="analytics"?"Подтверждённая диагностика":"Состояние облачного управления";panel.append(heading);
+ for(const [label,value] of rows){
+  const row=document.createElement("div");row.className="activity-row";
+  const dot=document.createElement("span");dot.className="dot";
+  const content=document.createElement("div");const name=document.createElement("strong");name.textContent=label;
+  const detail=document.createElement("small");detail.textContent=value;content.append(name,detail);row.append(dot,content);panel.append(row);
+ }
+ if(key==="analytics"){
+  const note=document.createElement("p");note.className="metric-note";note.textContent="Диагностика строится только по heartbeat и облачному control snapshot. История ошибок и задержки пока не собираются.";panel.append(note);
+ }
+ root.append(panel);
 }
 async function refreshStatus(){
  if(busy)return;
@@ -153,6 +187,7 @@ async function refreshStatus(){
   setConnection(error.message==="not_authorized"?"НЕТ ДОСТУПА":"API НЕ ДОСТУПЕН");
   document.getElementById("metric-devices").textContent="—";
   document.getElementById("metric-service").textContent="—";
+  latestStatus=null;document.getElementById("live-details").replaceChildren();
   const empty=document.createElement("div");empty.className="empty";empty.textContent="Не удалось получить подтверждённый статус. Проверьте развёртывание Edge Function, секреты и запуск панели внутри Telegram.";
   deviceList.replaceChildren(empty);
  }finally{busy=false;refreshButton.disabled=false;}
