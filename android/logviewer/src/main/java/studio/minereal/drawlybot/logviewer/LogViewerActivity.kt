@@ -21,6 +21,7 @@ import android.net.Uri
 class LogViewerActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var search: EditText
+    private lateinit var resultCount: TextView
     private var allLogs: String = ""
     private lateinit var refresh: Button
     private lateinit var copyAll: Button
@@ -100,6 +101,13 @@ class LogViewerActivity : Activity() {
             })
         }
 
+        resultCount = TextView(this).apply {
+            text = "Записей: —"
+            textSize = 11f
+            setTextColor(Color.rgb(185, 174, 207))
+            setPadding(dp(3), dp(2), dp(3), dp(8))
+        }
+
         copyAll = actionButton("Копировать всё", "copy")
         shareLogs = actionButton("Поделиться", "share")
         saveLogs = actionButton("Сохранить TXT", "save")
@@ -132,7 +140,8 @@ class LogViewerActivity : Activity() {
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         root.addView(header)
-        root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(5) })
+        root.addView(resultCount, LinearLayout.LayoutParams(-1, -2))
         root.addView(refresh, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
         root.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
         root.addView(logCard, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -231,12 +240,21 @@ class LogViewerActivity : Activity() {
     private fun applyFilter() {
         if (!::output.isInitialized) return
         val query = if (::search.isInitialized) search.text.toString().trim() else ""
-        if (query.isBlank()) {
-            output.text = allLogs
-            return
+        val lines = allLogs.lineSequence().toList()
+        val matches = if (query.isBlank()) lines else lines.filter { it.contains(query, ignoreCase = true) }
+        if (::resultCount.isInitialized) {
+            val total = lines.size
+            resultCount.text = if (query.isBlank()) {
+                "Строк: $total  •  отображается весь журнал"
+            } else {
+                "Найдено: ${matches.size} из $total строк"
+            }
         }
-        val matches = allLogs.lineSequence().filter { it.contains(query, ignoreCase = true) }.toList()
-        output.text = if (matches.isEmpty()) "Совпадений не найдено." else matches.joinToString("\n")
+        output.text = when {
+            query.isBlank() -> allLogs
+            matches.isEmpty() -> "Совпадений не найдено."
+            else -> matches.joinToString("\n")
+        }
     }
 
     override fun onResume() { super.onResume(); if (::output.isInitialized) loadLogs() }
