@@ -8,6 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>DrawlyBot Control Center</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root{color-scheme:dark;--bg:#0e0d16;--panel:#171522;--panel2:#1d1a2c;--line:#ffffff12;--muted:#a5a0b7;--text:#f6f2ff;--purple:#a98bff;--orange:#ffad72;--green:#73d6a4}
     *{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 10% -15%,#4a2d7850,transparent 65%),radial-gradient(700px 500px at 95% 0%,#8c4d2a22,transparent 60%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -57,25 +58,24 @@
   <main>
     <header class="top">
       <div><div class="eyebrow">MINEREAL_STUDIO / ADMIN</div><h1 id="page-title">Обзор системы</h1></div>
-      <div class="top-right"><span class="preview">ПРЕДПРОСМОТР · БЕЗ API</span><div class="avatar">D</div></div>
+      <div class="top-right"><span class="preview" id="connection-state">ПРОВЕРКА СОЕДИНЕНИЯ</span><button id="refresh-status" type="button" style="border:1px solid var(--line);background:#ffffff0b;border-radius:10px;padding:8px 11px">Обновить</button><div class="avatar" id="avatar">D</div></div>
     </header>
     <section class="overview" id="overview">
       <div class="hero"><div><div class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</div><h2>Всё управление — в одном месте.</h2><p>Состояние сервиса, сообщения, диагностика, настройки и два устройства. Интерфейс рассчитан на телефон и компьютер и не использует тяжёлые UI-библиотеки.</p></div><div class="hero-mark">✧</div></div>
       <div class="section-head"><h2>Ключевые показатели</h2><span>Данные появятся после подключения защищённого API</span></div>
       <div class="metrics">
-        <div class="metric"><span class="metric-icon">♙</span><div class="metric-label">Устройства</div><div class="metric-value">—</div><div class="metric-note">Подключённые устройства</div></div>
-        <div class="metric"><span class="metric-icon">✦</span><div class="metric-label">Сервис</div><div class="metric-value">—</div><div class="metric-note">Текущее состояние</div></div>
-        <div class="metric"><span class="metric-icon">↗</span><div class="metric-label">Ошибки</div><div class="metric-value">—</div><div class="metric-note">За выбранный период</div></div>
-        <div class="metric"><span class="metric-icon">▤</span><div class="metric-label">Сообщения</div><div class="metric-value">—</div><div class="metric-note">Системные уведомления</div></div>
+        <div class="metric"><span class="metric-icon">♙</span><div class="metric-label">Устройства</div><div class="metric-value" id="metric-devices">—</div><div class="metric-note">Сейчас онлайн</div></div>
+        <div class="metric"><span class="metric-icon">✦</span><div class="metric-label">Сервис</div><div class="metric-value" id="metric-service">—</div><div class="metric-note">Состояние по облачному контролю</div></div>
+        <div class="metric"><span class="metric-icon">↗</span><div class="metric-label">Ошибки</div><div class="metric-value" id="metric-errors">—</div><div class="metric-note">Диагностика ещё не подключена</div></div>
+        <div class="metric"><span class="metric-icon">▤</span><div class="metric-label">Сообщения</div><div class="metric-value" id="metric-messages">—</div><div class="metric-note">Лента событий ещё не подключена</div></div>
       </div>
       <div class="section-head"><h2>Состояние устройств</h2><span>Живой статус будет получать серверным способом</span></div>
       <div class="columns">
         <div class="devices">
-          <div class="device"><div class="device-left"><div class="device-icon">▣</div><div><strong>Телефон разработчика</strong><small>Статус ещё не получен</small></div></div><span class="state off">Не подключён</span></div>
-          <div class="device"><div class="device-left"><div class="device-icon">▣</div><div><strong>Телефон заказчика</strong><small>Статус ещё не получен</small></div></div><span class="state off">Не подключён</span></div>
+          <div class="device" id="device-list"><div class="empty">Ожидание авторизации Telegram и ответа API…</div></div>
           <div class="notice">Панель не отправляет команды и не показывает выдуманные показатели. Сначала подключается серверная авторизация и проверка роли.</div>
         </div>
-        <div class="panel"><div class="section-head" style="margin:0 0 5px"><h2>Последние события</h2><span>Лента</span></div><div class="activity"><div class="empty">Нет соединения с защищённым API. После подключения здесь появятся системные уведомления, ошибки и события устройств.</div></div></div>
+        <div class="panel"><div class="section-head" style="margin:0 0 5px"><h2>Последние события</h2><span>Лента</span></div><div class="activity"><div class="empty" id="activity-empty">Лента событий подключается отдельным безопасным API.</div></div></div>
       </div>
     </section>
     <section class="page-placeholder" id="placeholder">
@@ -106,6 +106,55 @@ document.getElementById("nav").addEventListener("click",e=>{
  document.getElementById("placeholder-copy").textContent=p[1];
  document.getElementById("placeholder-tags").innerHTML=p[2].map(x=>'<span class="tag">'+x+'</span>').join("");
 });
+
+const API_URL="https://fiutbhvdgrndtntdtojq.supabase.co/functions/v1/drawlybot-web-admin";
+const statusNode=document.getElementById("connection-state");
+const deviceList=document.getElementById("device-list");
+const refreshButton=document.getElementById("refresh-status");
+const telegram=window.Telegram?.WebApp;
+let busy=false;
+function setConnection(label){statusNode.textContent=label;}
+function renderStatus(payload){
+ const status=payload?.status||{},devices=Array.isArray(status.devices)?status.devices:[];
+ const control=status.control||{};
+ const online=devices.filter(d=>d.is_online===true).length;
+ document.getElementById("metric-devices").textContent=String(online);
+ document.getElementById("metric-service").textContent=control.desired_state==="running"?"Запущен":control.desired_state==="stopped"?"Остановлен":"—";
+ deviceList.replaceChildren();
+ if(!devices.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="Сервер не вернул зарегистрированные устройства.";deviceList.append(empty);}
+ for(const d of devices){
+  const card=document.createElement("div");card.className="device";
+  const left=document.createElement("div");left.className="device-left";
+  const icon=document.createElement("div");icon.className="device-icon";icon.textContent="▣";
+  const details=document.createElement("div");
+  const name=document.createElement("strong");name.textContent=d.device_name||"Устройство";
+  const meta=document.createElement("small");meta.textContent=[d.platform||"—",d.app_version||"версия неизвестна",d.last_seen_at?new Date(d.last_seen_at).toLocaleString():"нет heartbeat"].join(" · ");
+  details.append(name,meta);left.append(icon,details);
+  const state=document.createElement("span");state.className="state "+(d.is_online?"":"off");state.textContent=d.is_online?"В сети": "Не в сети";
+  card.append(left,state);deviceList.append(card);
+ }
+}
+async function refreshStatus(){
+ if(busy)return;
+ if(!telegram?.initData){setConnection("ОТКРОЙТЕ В TELEGRAM");return;}
+ busy=true;refreshButton.disabled=true;setConnection("ПОЛУЧАЕМ СТАТУС…");
+ try{
+  telegram.ready();telegram.expand();
+  const response=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"status",initData:telegram.initData}),cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||"api_error_"+response.status);
+  if(data.authenticated!==true||!data.status)throw new Error("invalid_api_response");
+  renderStatus(data);
+  document.getElementById("avatar").textContent=data.role==="developer"?"D":"C";
+  setConnection(data.role==="developer"?"РАЗРАБОТЧИК · ОНЛАЙН":"ЗАКАЗЧИК · ОНЛАЙН");
+ }catch(error){
+  setConnection(error.message==="not_authorized"?"НЕТ ДОСТУПА":"API НЕ ДОСТУПЕН");
+  const empty=document.createElement("div");empty.className="empty";empty.textContent="Не удалось получить подтверждённый статус. Проверьте развёртывание Edge Function, секреты и запуск панели внутри Telegram.";
+  deviceList.replaceChildren(empty);
+ }finally{busy=false;refreshButton.disabled=false;}
+}
+refreshButton.addEventListener("click",refreshStatus);
+if(telegram){telegram.ready();refreshStatus();}else{setConnection("ОТКРОЙТЕ В TELEGRAM");}
 </script>
 <script>
 if ("serviceWorker" in navigator && location.protocol === "https:") {
