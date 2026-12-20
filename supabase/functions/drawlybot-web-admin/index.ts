@@ -79,6 +79,48 @@ async function getWebStatus(): Promise<unknown> {
   return result;
 }
 
+async function recordWebAuditEvent(
+  actorId: number,
+  role: string,
+  outcome: "success" | "unavailable",
+): Promise<void> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS") || "";
+  const legacyServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  let secretKey = legacyServiceRoleKey;
+  let useLegacyJwt = Boolean(legacyServiceRoleKey);
+  if (secretKeysRaw) {
+    const secretKeys: unknown = JSON.parse(secretKeysRaw);
+    if (secretKeys && typeof secretKeys === "object" && !Array.isArray(secretKeys)) {
+      const defaultKey = (secretKeys as Record<string, unknown>).default;
+      if (typeof defaultKey === "string" && defaultKey.length > 0) {
+        secretKey = defaultKey;
+        useLegacyJwt = false;
+      }
+    }
+  }
+  if (!supabaseUrl || !secretKey) throw new Error("audit_unavailable");
+  const authHeaders: Record<string, string> = {
+    "apikey": secretKey,
+    "Content-Type": "application/json",
+  };
+  if (useLegacyJwt) authHeaders["Authorization"] = `Bearer ${secretKey}`;
+  const response = await fetch(
+    `${supabaseUrl.replace(/\\/$/, "")}/rest/v1/rpc/drawlybot_web_audit_event`,
+    {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        p_actor_telegram_id: actorId,
+        p_actor_role: role,
+        p_action: "status_viewed",
+        p_outcome: outcome,
+      }),
+    },
+  );
+  if (!response.ok) throw new Error("audit_unavailable");
+}
+
 Deno.serve(async (req: Request) => {
   const origin = Deno.env.get("DRAWLYBOT_WEB_ORIGIN") || "";
   const requestOrigin = req.headers.get("Origin") || "";
@@ -130,6 +172,11 @@ Deno.serve(async (req: Request) => {
     if (body.action === "status") {
       try {
         const status = await getWebStatus();
+        try {
+          await recordWebAuditEvent(user.id, role, "success");
+        } catch {
+          // Audit logging must never expose internal errors or break read-only status.
+        }
         return Response.json({
           authenticated: true,
           user: { id: user.id, username: user.username },
@@ -137,6 +184,11 @@ Deno.serve(async (req: Request) => {
           status,
         }, { headers });
       } catch {
+        try {
+          await recordWebAuditEvent(user.id, role, "unavailable");
+        } catch {
+          // Best-effort audit logging only; never return internal details.
+        }
         return Response.json({ error: "status_unavailable" }, { status: 503, headers });
       }
     }
