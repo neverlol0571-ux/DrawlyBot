@@ -108,7 +108,7 @@ def app_restore_from(source_path):
     return json.dumps({"restored": True, "bytes": size}, ensure_ascii=False)
 
 
-def start_bot(token, developer_id, client_id, client_username, public_channel, database_path):
+def start_bot(token, developer_id, client_id, client_username, public_channel, database_path, developer_username=""):
     global _instance, _thread, _last_error, _database_path
     with _lock:
         if _thread is not None and _thread.is_alive():
@@ -123,6 +123,7 @@ def start_bot(token, developer_id, client_id, client_username, public_channel, d
             database_path=str(database_path), draw_delay_seconds=300,
             public_results_chat_id=(str(public_channel or "").split(",")[0].strip()),
             public_channel_ids=tuple(dict.fromkeys(v.strip() for v in str(public_channel or "").split(",") if v.strip())),
+            developer_username=str(developer_username or "").lstrip("@"),
         )
         if config.developer_id <= 0 or config.client_id <= 0 or config.developer_id == config.client_id:
             raise ValueError("Нужны два разных корректных Telegram ID")
@@ -238,8 +239,17 @@ def app_create_giveaway(title, winner_count, description="", participation_mode=
     organizer_id = int(organizer_id) if organizer_id is not None else int(instance.config.developer_id)
     if organizer_id not in instance.config.admin_ids:
         raise ValueError("Организатор должен быть одним из двух администраторов")
+    # Resolve the selected organizer's own Telegram username; never reuse the client's
+    # username for developer-created giveaways (or vice versa).
+    organizer_username = (instance.config.developer_username if organizer_id == instance.config.developer_id
+                          else instance.config.client_username)
+    try:
+        organizer_chat = instance.bot.get_chat(organizer_id)
+        organizer_username = getattr(organizer_chat, "username", None) or organizer_username
+    except Exception:
+        pass
     giveaway_id, token = instance.db.create_giveaway(
-        title, description, winner_count, participation_mode, normalized, organizer_id, None
+        title, description, winner_count, participation_mode, normalized, organizer_id, organizer_username
     )
     username = instance.bot.get_me().username
     link = f"https://t.me/{username}?start=g_{token}"
