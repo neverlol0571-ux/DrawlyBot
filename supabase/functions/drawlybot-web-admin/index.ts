@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { verifyTelegramInitData } from "./_shared/telegram_auth.ts";
+import { parseTelegramIds, permissionsForRole, resolveWebAdminRole } from "./_shared/roles.ts";
 
 const maxAgeSeconds = 600;
 
@@ -34,10 +35,6 @@ async function readJsonLimited(req: Request, maxBytes: number): Promise<unknown>
   } catch {
     throw new Error("invalid_request_body");
   }
-}
-
-function parseIds(value: string | undefined): Set<string> {
-  return new Set((value || "").split(",").map((part) => part.trim()).filter((part) => /^\d+$/.test(part)));
 }
 
 async function getWebStatus(): Promise<unknown> {
@@ -126,9 +123,9 @@ Deno.serve(async (req: Request) => {
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
     if (!botToken) return Response.json({ error: "server_configuration_error" }, { status: 500, headers });
     const user = await verifyTelegramInitData(body.initData, botToken);
-    const developerIds = parseIds(Deno.env.get("DRAWLYBOT_DEVELOPER_IDS"));
-    const clientIds = parseIds(Deno.env.get("DRAWLYBOT_CLIENT_IDS"));
-    const role = developerIds.has(user.id) ? "developer" : clientIds.has(user.id) ? "client" : "denied";
+    const developerIds = parseTelegramIds(Deno.env.get("DRAWLYBOT_DEVELOPER_IDS"));
+    const clientIds = parseTelegramIds(Deno.env.get("DRAWLYBOT_CLIENT_IDS"));
+    const role = resolveWebAdminRole(user.id, developerIds, clientIds);
     if (role === "denied") return Response.json({ error: "not_authorized" }, { status: 403, headers });
     if (body.action === "status") {
       try {
@@ -147,9 +144,7 @@ Deno.serve(async (req: Request) => {
       authenticated: true,
       user: { id: user.id, username: user.username },
       role,
-      permissions: role === "developer"
-        ? ["read", "settings", "devices", "backups", "audit", "system_messages"]
-        : ["read", "devices", "messages", "backups"],
+      permissions: permissionsForRole(role),
       expires_in: maxAgeSeconds,
     }, { headers });
   } catch (error) {
