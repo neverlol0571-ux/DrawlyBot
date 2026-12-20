@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#11101b">
+  <meta name="description" content="Лёгкая панель управления DrawlyBot">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>DrawlyBot Control Center</title>
   <style>
     :root{color-scheme:dark;--bg:#0e0d16;--panel:#171522;--panel2:#1d1a2c;--line:#ffffff12;--muted:#a5a0b7;--text:#f6f2ff;--purple:#a98bff;--orange:#ffad72;--green:#73d6a4}
@@ -106,6 +109,11 @@ document.getElementById("nav").addEventListener("click",e=>{
  document.getElementById("placeholder-copy").textContent=p[1];
  document.getElementById("placeholder-tags").innerHTML=p[2].map(x=>'<span class="tag">'+x+'</span>').join("");
 });
+</script>
+<script>
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}), { once: true });
+}
 </script>
 </body>
 </html>
