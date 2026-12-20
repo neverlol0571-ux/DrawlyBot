@@ -236,7 +236,7 @@ class LogViewerActivity : Activity() {
             return
         }
         val matches = allLogs.lineSequence().filter { it.contains(query, ignoreCase = true) }.toList()
-        output.text = if (matches.isEmpty()) "Совпадений не найдено." else matches.joinToString("\\n")
+        output.text = if (matches.isEmpty()) "Совпадений не найдено." else matches.joinToString("\n")
     }
 
     override fun onResume() { super.onResume(); if (::output.isInitialized) loadLogs() }
