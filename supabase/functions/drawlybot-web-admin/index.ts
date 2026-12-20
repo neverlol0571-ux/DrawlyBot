@@ -106,7 +106,7 @@ async function recordWebAuditEvent(
   };
   if (useLegacyJwt) authHeaders["Authorization"] = `Bearer ${secretKey}`;
   const response = await fetch(
-    `${supabaseUrl.replace(/\\/$/, "")}/rest/v1/rpc/drawlybot_web_audit_event`,
+    `${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/drawlybot_web_audit_event`,
     {
       method: "POST",
       headers: authHeaders,
