@@ -104,7 +104,8 @@ document.getElementById("nav").addEventListener("click",e=>{
  overview.classList.toggle("hide",key!=="overview");placeholder.classList.toggle("show",key!=="overview");
  document.getElementById("placeholder-title").textContent=p[0];
  document.getElementById("placeholder-copy").textContent=p[1];
- document.getElementById("placeholder-tags").innerHTML=p[2].map(x=>'<span class="tag">'+x+'</span>').join("");
+ const tags=document.getElementById("placeholder-tags");tags.replaceChildren();
+ p[2].forEach(value=>{const tag=document.createElement("span");tag.className="tag";tag.textContent=value;tags.append(tag);});
 });
 
 const API_URL="https://fiutbhvdgrndtntdtojq.supabase.co/functions/v1/drawlybot-web-admin";
@@ -149,12 +150,18 @@ async function refreshStatus(){
   setConnection(data.role==="developer"?"РАЗРАБОТЧИК · ОНЛАЙН":"ЗАКАЗЧИК · ОНЛАЙН");
  }catch(error){
   setConnection(error.message==="not_authorized"?"НЕТ ДОСТУПА":"API НЕ ДОСТУПЕН");
+  document.getElementById("metric-devices").textContent="—";
+  document.getElementById("metric-service").textContent="—";
   const empty=document.createElement("div");empty.className="empty";empty.textContent="Не удалось получить подтверждённый статус. Проверьте развёртывание Edge Function, секреты и запуск панели внутри Telegram.";
   deviceList.replaceChildren(empty);
  }finally{busy=false;refreshButton.disabled=false;}
 }
 refreshButton.addEventListener("click",refreshStatus);
-if(telegram){telegram.ready();refreshStatus();}else{setConnection("ОТКРОЙТЕ В TELEGRAM");}
+if(telegram){
+ telegram.ready();refreshStatus();
+ window.setInterval(()=>{if(document.visibilityState==="visible")refreshStatus();},30000);
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refreshStatus();});
+}else{setConnection("ОТКРОЙТЕ В TELEGRAM");}
 </script>
 <script>
 if ("serviceWorker" in navigator && location.protocol === "https:") {
