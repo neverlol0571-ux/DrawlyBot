@@ -29,6 +29,47 @@
     footer{margin-top:28px;color:#6f6a7d;font-size:10px}
     @media(max-width:980px){.app{grid-template-columns:210px 1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.columns{grid-template-columns:1fr}}
     @media(max-width:680px){.app{display:block}aside{position:sticky;top:0;z-index:5;padding:12px;border-right:0;border-bottom:1px solid var(--line);gap:12px}.brand{padding:0 4px}.nav-label,.aside-bottom{display:none}.nav{display:flex;overflow:auto;gap:5px}.nav button{white-space:nowrap;padding:8px 10px;font-size:11px}.nav .ico{width:auto}.top{align-items:flex-start}.preview{font-size:9px}.hero{padding:18px}.hero-mark{display:none}.metrics{gap:8px}.metric{padding:13px}.metric-value{font-size:22px}main{padding:18px 14px 30px}}
+
+    /* V-next visual layer: stronger hierarchy, glass surfaces and touch-first navigation. */
+    :root{--bg:#090812;--panel:#171326;--panel2:#211a35;--line:#ffffff18;--muted:#aaa2bd;--text:#fbf8ff;--purple:#b99aff;--orange:#ff9b62;--green:#73d6a4}
+    body{background:radial-gradient(850px 520px at 8% -12%,#7145bd40,transparent 68%),radial-gradient(680px 420px at 100% 4%,#b75d3026,transparent 65%),linear-gradient(145deg,#090812,#11101d 58%,#0b0a13)}
+    aside{background:linear-gradient(180deg,#171225e8,#100e1bdc);border-right-color:#c3a4ff20;box-shadow:12px 0 42px #0002}
+    .mark{background:linear-gradient(145deg,#e1d2ff 0%,#9a70ef 52%,#ff9b62 100%);box-shadow:0 0 0 5px #b99aff0c,0 12px 32px #9a70ef40}
+    .nav button{min-height:43px;border-radius:13px;font-weight:600;transition:background .18s,border-color .18s,transform .18s}
+    .nav button:hover{transform:translateX(2px);background:#ffffff0b;border-color:#ffffff12}
+    .nav button.active{background:linear-gradient(105deg,#9f7ae72c,#ff9b6215);border-color:#b99aff48;box-shadow:inset 3px 0 #b99aff}
+    main{max-width:1600px;width:100%;margin-inline:auto}
+    .top{padding:5px 0 18px;border-bottom:1px solid #ffffff0b}
+    .top h1{font-weight:780;letter-spacing:-.045em}
+    .preview{border-color:#ffad7255;background:#ffad721b}
+    .hero{position:relative;overflow:hidden;border-color:#c5a6ff42;background:linear-gradient(112deg,#35244fe8,#211a35e8 55%,#3b2829c9);box-shadow:0 22px 65px #0005,inset 0 1px #ffffff18}
+    .hero:after{content:"";position:absolute;width:220px;height:220px;right:4%;top:-145px;border-radius:50%;background:#c39bff20;filter:blur(8px);pointer-events:none}
+    .hero h2{font-size:clamp(21px,2.4vw,28px);font-weight:760}
+    .metric,.panel,.device,.placeholder-card{background:linear-gradient(145deg,#211b34e8,#171422f2);border-color:#ffffff16;box-shadow:0 12px 34px #0002,inset 0 1px #ffffff08}
+    .metric{transition:transform .18s,border-color .18s,box-shadow .18s}
+    .metric:hover{transform:translateY(-2px);border-color:#b99aff45;box-shadow:0 16px 38px #0004}
+    .metric-value{font-variant-numeric:tabular-nums}
+    .device{border-radius:15px;transition:border-color .18s,background .18s}
+    .device:hover{border-color:#b99aff35;background:linear-gradient(145deg,#29203e,#191522)}
+    button:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+    .notice{background:linear-gradient(100deg,#ffad7214,#b99aff0a);border-color:#ffad7238}
+    .tag{background:#ffffff08}
+    @media(max-width:680px){
+      aside{background:#100d1dec;backdrop-filter:blur(22px);box-shadow:0 12px 30px #0004}
+      .nav{scrollbar-width:none;padding:2px 0 4px}
+      .nav::-webkit-scrollbar{display:none}
+      .nav button{min-height:38px;border-radius:11px;border-color:#ffffff0d;background:#ffffff05}
+      .nav button.active{box-shadow:inset 0 -2px #b99aff}
+      .top{margin-bottom:20px;padding-bottom:14px}
+      .top h1{font-size:25px}
+      .hero{border-radius:19px}
+      .metric{border-radius:15px;min-width:0}
+      .metric-label{font-size:10px}
+      .section-head{margin-top:22px}
+      .device{align-items:flex-start}
+      .placeholder-card{padding:19px}
+    }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
   </style>
 </head>
 <body>
