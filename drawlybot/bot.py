@@ -807,7 +807,7 @@ class DrawlyBot:
             self.bot.reply_to(message, "Создание отменено.")
             return
         if value in ("🎟 Без условий", "1"):
-            self._finish_create_giveaway(message, title, winner_count, description, 1, [])
+            self._prompt_create_schedule(message, title, winner_count, description, 1, [], {})
             return
         if value not in ("📣 С условиями", "2"):
             kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
@@ -878,7 +878,7 @@ class DrawlyBot:
             self.bot.register_next_step_handler(prompt, self._create_referral_bots, title, winner_count, description, referrals, sponsors)
             return
         requirements = {"referral_chats": referrals, "sponsor_chats": sponsors, "referral_bots": bots}
-        self._finish_create_giveaway(message, title, winner_count, description, 2, sponsors, requirements=requirements)
+        self._prompt_create_schedule(message, title, winner_count, description, 2, sponsors, requirements)
     def configured_channels(self):
         return tuple(dict.fromkeys(
             list(getattr(self.config, "public_channel_ids", ()) or ())
@@ -1016,13 +1016,61 @@ class DrawlyBot:
             f"<b>{day_month}.{year} {clock}</b> по Москве.",
         )
 
-    def _finish_create_giveaway(self, message, title, winner_count, description, participation_mode=1, required_channels=None, requirements=None):
+    def _prompt_create_schedule(self, message, title, winner_count, description, participation_mode, required_channels, requirements):
+        prompt = self.bot.send_message(
+            message.chat.id,
+            "⏰ <b>Автоматическое закрытие набора</b>\\n"
+            "Укажи дату и время по Москве в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>.\\n"
+            "Например: <code>25.12.2027 19:30</code>.\\n"
+            "Если автозакрытие не нужно — отправь /skip. Для отмены — /cancel."
+        )
+        self.bot.register_next_step_handler(
+            prompt, self._create_schedule_finish, title, winner_count, description,
+            participation_mode, required_channels, requirements
+        )
+
+    def _create_schedule_finish(self, message, title, winner_count, description, participation_mode, required_channels, requirements):
+        if not self.is_admin(message.from_user.id):
+            return
+        raw = (message.text or "").strip()
+        if raw.lower() == "/cancel":
+            self.bot.reply_to(message, "Создание розыгрыша отменено.")
+            return
+        utc_value = None
+        if raw.lower() != "/skip":
+            try:
+                local_dt = datetime.strptime(raw, "%d.%m.%Y %H:%M").replace(
+                    tzinfo=timezone(timedelta(hours=3))
+                )
+                if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+                    raise ValueError
+                utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                prompt = self.bot.reply_to(
+                    message,
+                    "❗ Формат не распознан или время уже прошло. Введи ДД.ММ.ГГГГ ЧЧ:ММ по Москве либо /skip."
+                )
+                self.bot.register_next_step_handler(
+                    prompt, self._create_schedule_finish, title, winner_count, description,
+                    participation_mode, required_channels, requirements
+                )
+                return
+        self._finish_create_giveaway(
+            message, title, winner_count, description, participation_mode,
+            required_channels, requirements, scheduled_close_utc=utc_value
+        )
+
+    def _finish_create_giveaway(self, message, title, winner_count, description, participation_mode=1, required_channels=None, requirements=None, scheduled_close_utc=None):
         giveaway_id, token = self.db.create_giveaway(
             title, description=description, winner_count=winner_count,
             participation_mode=participation_mode, required_channels=required_channels or [],
             organizer_id=message.from_user.id, organizer_username=message.from_user.username,
             requirements=requirements or {},
         )
+        if scheduled_close_utc:
+            if not self.db.set_scheduled_close(giveaway_id, scheduled_close_utc):
+                raise ValueError("Не удалось назначить автоматическое закрытие.")
+            self.queue_schedule_announcement(giveaway_id, scheduled_close_utc)
         self.db.log(message.from_user.id, "create_giveaway", str(giveaway_id))
         link = f"https://t.me/{self.bot.get_me().username}?start=g_{token}"
         self.queue_open_announcement(giveaway_id, title, description, winner_count, link)
