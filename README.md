@@ -1,6 +1,6 @@
 # DrawlyBot Control Center
 
-DrawlyBot is being maintained here as a general-purpose administration and device-operations project. The supported development scope is limited to device health, secure administrator identity, service diagnostics, system messages, settings, audit records, and safe backup handling.
+DrawlyBot is being maintained here as a general-purpose administration and device-operations project. The supported scope is device health, secure administrator identity, service diagnostics, system messages, settings, audit records, and safe backup handling.
 
 Legacy application components may remain in the repository, but this documentation does not describe or support prize-draw workflows, participant handling, or winner selection. Those features are outside the maintained scope.
 
@@ -9,18 +9,27 @@ Legacy application components may remain in the repository, but this documentati
 - `android/` — Android companion application sources and foreground device-control service.
 - `android/developer/` — developer companion module.
 - `android/logviewer/` — companion log viewer.
-- `web/` — responsive Control Center design foundation and static PWA shell. It is not a live administrative panel and has no administrative API connection.
-- `supabase/functions/drawlybot-web-admin/` — Telegram Mini App authentication scaffold. It verifies signed `initData` and resolves roles from server-only allowlists. It currently supports session authentication only.
+- `web/` — responsive Control Center PWA shell with a read-only Telegram Mini App status client.
+- `supabase/functions/drawlybot-web-admin/` — server-side Telegram Mini App authentication and read-only device status endpoint.
+- `supabase/migrations/20261220212904_drawlybot_web_status_rpc.sql` — service-role-only status RPC.
+- `tests/test_web_admin_assets.py` — browser asset security and inline JavaScript syntax checks.
 - `docs/APPROVED_NEXT_PHASE.md` — supported scope and security acceptance criteria.
 - `docs/CLOUD_SYNC.md` — device-control architecture and rollout notes.
 
+## Current status
+
+The web client submits Telegram Mini App `initData` to the Supabase Edge Function and requests only the read-only `status` action. It refreshes while the Telegram Mini App is visible and renders device heartbeat, app version, online status, and desired service state.
+
+The Edge Function source is in GitHub but has not been deployed to Supabase. It requires the server-side secrets below and a verified HTTPS origin before the web client can display live status. Until deployment, the UI intentionally shows an unavailable state.
+
 ## Security model
 
-- Telegram Mini App `initData` is verified on the server using the Telegram bot token.
+- Telegram Mini App `initData` is verified on the server using the Telegram bot token and a short validity window.
 - Developer and client roles are resolved from server-side numeric Telegram ID allowlists.
 - Browser-supplied user IDs and permission arrays are not authorization evidence.
-- Every future API operation must independently authenticate the request and enforce its role server-side.
-- Never put a Telegram bot token, Supabase service-role key, or Android device-control key in browser assets.
+- The status RPC is executable by `service_role` only. It is not granted to `PUBLIC`, `anon`, or `authenticated`.
+- The browser receives no Supabase secret/service-role key, Telegram bot token, or Android device-control credential.
+- Private API responses use `Cache-Control: no-store` and are not written to browser storage or the PWA cache.
 - Keep the single-active-poller lease invariant: two devices must never run the same Telegram polling session concurrently.
 - Backups and diagnostic exports must exclude credentials and secret values.
 
@@ -33,11 +42,11 @@ The Edge Function requires these server-side environment variables:
 - `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric Telegram IDs.
 - `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin allowed to call the function.
 
-The authentication scaffold is not considered deployed until these values are configured securely and the function is deployed. It currently returns a verified session and role only; it does not expose administrative data or commands.
+Supabase provides `SUPABASE_SECRET_KEYS` to Edge Functions on current projects; the function reads the default secret key from it. It also supports the legacy `SUPABASE_SERVICE_ROLE_KEY` environment variable for compatibility. Neither value belongs in browser code or Git.
 
 ## CI and Android builds
 
-Python checks run through GitHub Actions. Android builds use `.github/workflows/android.yml` and are triggered by relevant Android or bot-source changes, or manually through GitHub Actions.
+Python checks run through GitHub Actions, including Deno type-checking of the Edge Function and tests for the static web assets. Android builds use `.github/workflows/android.yml` and are triggered by relevant Android or bot-source changes, or manually through GitHub Actions.
 
 A successful Python workflow is not evidence that an APK was built. A successful debug APK build is not a signed release. Release APKs require a persistent signing key configured as GitHub Actions secrets. Never commit keystores, passwords, bot tokens, or cloud keys.
 
@@ -53,21 +62,11 @@ Android builds should be validated through the Android workflow, and the generat
 
 ## Next development focus
 
-1. Complete server-side role enforcement for generic administration endpoints.
-2. Add authenticated, read-only device and service status.
-3. Add audited generic settings and system-message operations.
+1. Configure and deploy the read-only status Edge Function securely.
+2. Test developer, client, unknown, expired, and tampered Telegram identities.
+3. Add audited generic diagnostics and system-message reads.
 4. Implement safe backup metadata and integrity checks without exposing secrets.
 5. Validate two-device lease handoff and recovery.
-6. Connect the web UI only after the API and authorization tests pass.
+6. Add write operations only after explicit server-side role checks and audit tests.
 
-The web design foundation must not be presented as a functioning admin panel until those checks are complete.
-
-
-## Read-only web status API
-
-The web-admin Edge Function accepts the `status` action after validating Telegram Mini App `initData` and resolving the developer/client role from server-only allowlists. It calls `public.drawlybot_web_status()` using the server-side Supabase service-role key. The SQL function returns only device presence, app version, reported service state, and lease/control metadata; it omits device credentials and error payloads.
-
-The RPC is executable by `service_role` only. It is not granted to `anon` or `authenticated`. The Edge Function is source code only until its required secrets are configured and it is deployed. The web UI is still not connected to it.
-
-
-The Control Center includes a read-only Telegram Mini App status client. It is not live until the `drawlybot-web-admin` Edge Function is deployed and configured with its server-side secrets and exact HTTPS origin. No service-role key or device-control credential is shipped to the browser.
+The web panel must remain read-only until each additional API operation has complete server-side authorization and tests.
