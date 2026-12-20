@@ -19,6 +19,11 @@ async function hmac(keyBytes: Uint8Array, value: string): Promise<ArrayBuffer> {
 async function verifyTelegramInitData(initData: string, botToken: string): Promise<Record<string, string>> {
   if (!initData || initData.length > 8192) throw new Error("invalid_init_data");
   const params = new URLSearchParams(initData);
+  const seen = new Set<string>();
+  for (const [key] of params.entries()) {
+    if (seen.has(key)) throw new Error("duplicate_parameter");
+    seen.add(key);
+  }
   const suppliedHash = params.get("hash") || "";
   if (!/^[a-f0-9]{64}$/i.test(suppliedHash)) throw new Error("invalid_hash");
   params.delete("hash");
@@ -52,6 +57,7 @@ Deno.serve(async (req: Request) => {
     "Access-Control-Allow-Origin": corsOrigin,
     "Access-Control-Allow-Headers": "content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Max-Age": "600",
     "Vary": "Origin",
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
@@ -59,9 +65,23 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers });
   if (!origin || requestOrigin !== origin) return Response.json({ error: "origin_not_allowed" }, { status: 403, headers });
+  if (!(req.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) {
+    return Response.json({ error: "content_type_must_be_json" }, { status: 415, headers });
+  }
+  const contentLength = Number(req.headers.get("Content-Length") || 0);
+  if (contentLength > 16384) return Response.json({ error: "request_too_large" }, { status: 413, headers });
+  let body: Record<string, unknown>;
   try {
-    const body = await req.json();
-    if (body?.action !== "session" || typeof body?.initData !== "string") {
+    const parsed: unknown = await req.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return Response.json({ error: "invalid_request_body" }, { status: 400, headers });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: "invalid_request_body" }, { status: 400, headers });
+  }
+  try {
+    if (body.action !== "session" || typeof body.initData !== "string") {
       return Response.json({ error: "unsupported_action" }, { status: 400, headers });
     }
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
@@ -82,7 +102,7 @@ Deno.serve(async (req: Request) => {
     }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unauthorized";
-    const known = new Set(["invalid_init_data", "invalid_hash", "invalid_signature", "expired_init_data", "missing_user", "invalid_user", "invalid_user_id"]);
+    const known = new Set(["invalid_init_data", "invalid_hash", "invalid_signature", "expired_init_data", "missing_user", "invalid_user", "invalid_user_id", "duplicate_parameter"]);
     return Response.json({ error: known.has(message) ? message : "unauthorized" }, { status: 401, headers });
   }
 });
