@@ -258,15 +258,7 @@ def app_create_giveaway(title, winner_count, description="", participation_mode=
         organizer_username = getattr(organizer_chat, "username", None) or organizer_username
     except Exception:
         pass
-    requirements = {
-        "referral_chats": referral_chats,
-        "sponsor_chats": normalized_sponsors,
-        "referral_bots": referral_bots,
-    }
-    giveaway_id, token = instance.db.create_giveaway(
-        title, description, winner_count, participation_mode, normalized_sponsors,
-        organizer_id, organizer_username, requirements
-    )
+    utc_value = None
     if any(str(value or "").strip() for value in (close_year, close_day_month, close_time)):
         try:
             year_text = str(close_year).strip()
@@ -278,13 +270,20 @@ def app_create_giveaway(title, winner_count, description="", participation_mode=
                 f"{day_month_text}.{year_text} {clock_text}", "%d.%m.%Y %H:%M"
             ).replace(tzinfo=timezone(timedelta(hours=3)))
         except ValueError as exc:
-            # Do not leave a half-created giveaway when the optional schedule is malformed.
-            instance.db.delete_unstarted_giveaway(giveaway_id)
             raise ValueError("Автозакрытие: укажи год, дату ДД.ММ и время ЧЧ:ММ по Москве.") from exc
         if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
-            instance.db.delete_unstarted_giveaway(giveaway_id)
             raise ValueError("Время автозакрытия должно быть в будущем.")
         utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    requirements = {
+        "referral_chats": referral_chats,
+        "sponsor_chats": normalized_sponsors,
+        "referral_bots": referral_bots,
+    }
+    giveaway_id, token = instance.db.create_giveaway(
+        title, description, winner_count, participation_mode, normalized_sponsors,
+        organizer_id, organizer_username, requirements
+    )
+    if utc_value:
         if not instance.db.set_scheduled_close(giveaway_id, utc_value):
             raise ValueError("Не удалось назначить автоматическое закрытие.")
         instance.queue_schedule_announcement(giveaway_id, utc_value)
