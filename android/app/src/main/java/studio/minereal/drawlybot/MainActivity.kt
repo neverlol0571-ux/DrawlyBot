@@ -256,6 +256,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(13, 11, 23)
+        window.navigationBarColor = android.graphics.Color.rgb(13, 11, 23)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -265,11 +267,20 @@ class MainActivity : ComponentActivity() {
                 primary = Color(0xFFB69AFF),
                 secondary = Color(0xFFFFA66E),
                 background = Color(0xFF11101B),
-                surface = Color(0xFF252238),
-                onSurface = Color(0xFFF7F2FF),
-                onBackground = Color(0xFFF7F2FF),
+                surface = Color(0xFF211B32),
+                surfaceVariant = Color(0xFF2A2340),
+                onSurface = Color(0xFFFBF8FF),
+                onSurfaceVariant = Color(0xFFB8AEC9),
+                onBackground = Color(0xFFFBF8FF),
+                tertiary = Color(0xFF8DDDB8),
+                outline = Color(0xFF514566),
             )
-            MaterialTheme(colorScheme = scheme) {
+            val shapes = Shapes(
+                small = RoundedCornerShape(12.dp),
+                medium = RoundedCornerShape(18.dp),
+                large = RoundedCornerShape(24.dp),
+            )
+            MaterialTheme(colorScheme = scheme, shapes = shapes) {
                 var token by remember { mutableStateOf(prefs.getString("bot_token", "").orEmpty()) }
                 var developer by remember { mutableStateOf(prefs.getString("developer_id", "").orEmpty()) }
                 var developerUsername by remember { mutableStateOf(prefs.getString("developer_username", "").orEmpty()) }
