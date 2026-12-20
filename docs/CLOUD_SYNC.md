@@ -81,3 +81,8 @@ The web-admin Edge Function's `status` action first validates signed Telegram Mi
 ## Web UI status client
 
 `web/index.html` now calls the authenticated Edge Function with Telegram Mini App `initData` and requests only the read-only `status` action. It renders returned device names, versions, heartbeat times, online status, and desired service state using DOM text nodes. It does not store credentials or cache private API responses. The UI displays an unavailable state if opened outside Telegram or if the API is not deployed/configured.
+
+
+## Open database security item
+
+A direct catalog check on the connected project reports row-level security disabled for `drawlybot.user_moderation`. This was left unchanged because enabling RLS without reviewing the app's read/write paths and adding suitable policies could break legitimate server-side operations. Before exposing this table through any client-facing API, audit all access paths, decide which server role owns each operation, then enable RLS and add narrowly scoped policies. Do not treat the absence of a current Supabase advisor warning as proof that the table is protected.
