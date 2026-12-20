@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#11101b">
+  <title>DrawlyBot Control Center</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0e0d16;--panel:#171522;--panel2:#1d1a2c;--line:#ffffff12;--muted:#a5a0b7;--text:#f6f2ff;--purple:#a98bff;--orange:#ffad72;--green:#73d6a4}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 10% -15%,#4a2d7850,transparent 65%),radial-gradient(700px 500px at 95% 0%,#8c4d2a22,transparent 60%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    button{font:inherit;color:inherit;cursor:pointer}button:disabled{opacity:.42;cursor:not-allowed}
+    .app{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr)}
+    aside{border-right:1px solid var(--line);padding:24px 16px;background:#100f19d9;backdrop-filter:blur(16px);display:flex;flex-direction:column;gap:26px}
+    .brand{display:flex;align-items:center;gap:12px;padding:0 8px}.mark{width:38px;height:38px;border-radius:13px;background:linear-gradient(145deg,#b99aff,#744ed1 60%,#ff9b60);display:grid;place-items:center;font-weight:900;color:#140e22;box-shadow:0 8px 28px #986bff40}.brand strong{display:block;font-size:15px;letter-spacing:.02em}.brand small{color:var(--muted);font-size:10px;letter-spacing:.16em}
+    .nav-label{color:#777187;font-size:10px;font-weight:800;letter-spacing:.15em;padding:0 12px;margin-bottom:8px}.nav{display:grid;gap:5px}.nav button{border:1px solid transparent;background:transparent;text-align:left;padding:10px 12px;border-radius:12px;color:#c5bfd4;display:flex;align-items:center;gap:11px;transition:.15s}.nav button:hover{background:#ffffff09}.nav button.active{background:linear-gradient(100deg,#a98bff24,#ffad7210);border-color:#b99aff35;color:#fff}.nav .ico{width:20px;text-align:center;color:var(--purple)}
+    .aside-bottom{margin-top:auto;border:1px solid var(--line);border-radius:16px;padding:13px;background:#ffffff06}.aside-bottom strong{display:block;font-size:12px}.aside-bottom p{color:var(--muted);font-size:11px;margin:6px 0 0}
+    main{min-width:0;padding:24px clamp(16px,3vw,42px) 40px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}.eyebrow{color:var(--purple);font-size:10px;letter-spacing:.17em;font-weight:800}.top h1{font-size:clamp(23px,3vw,32px);margin:5px 0 0;letter-spacing:-.04em}.top-right{display:flex;align-items:center;gap:10px}.preview{border:1px solid #ffad7240;background:#ffad7214;color:var(--orange);border-radius:999px;padding:7px 11px;font-size:10px;font-weight:800;letter-spacing:.08em}.avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#302744;border:1px solid #ffffff20;font-weight:700}
+    .hero{border:1px solid #b99aff30;border-radius:22px;padding:22px;background:linear-gradient(115deg,#34254eaa,#211c32d9 55%,#3b2b2b88);display:flex;justify-content:space-between;gap:18px;align-items:center;box-shadow:0 18px 60px #0003}.hero h2{font-size:21px;margin:4px 0 7px;letter-spacing:-.03em}.hero p{margin:0;color:#c5bfd4;max-width:620px}.hero-mark{font-size:42px;opacity:.85}
+    .section-head{display:flex;justify-content:space-between;align-items:end;margin:27px 0 13px}.section-head h2{font-size:15px;margin:0}.section-head span{font-size:11px;color:var(--muted)}
+    .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric,.panel,.device{background:linear-gradient(145deg,#1d1a2b,#171522);border:1px solid var(--line);border-radius:17px;padding:16px}.metric-label{color:var(--muted);font-size:11px}.metric-value{font-size:26px;font-weight:750;letter-spacing:-.04em;margin:8px 0 2px}.metric-note{font-size:10px;color:#8f899f}.metric-icon{float:right;font-size:18px;color:var(--purple)}
+    .columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(270px,.8fr);gap:14px}.devices{display:grid;gap:10px}.device{display:flex;align-items:center;justify-content:space-between;gap:12px}.device-left{display:flex;gap:11px;align-items:center}.device-icon{width:38px;height:38px;border-radius:12px;background:#a98bff18;display:grid;place-items:center;font-size:18px}.device strong{display:block;font-size:12px}.device small{display:block;color:var(--muted);font-size:10px}.state{font-size:10px;border:1px solid var(--line);border-radius:999px;padding:5px 9px;color:var(--muted)}.state.off{color:#ffb48e;border-color:#ffad7233;background:#ffad720d}
+    .activity{display:grid;gap:0}.activity-row{padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:11px}.activity-row:last-child{border:0}.dot{width:8px;height:8px;border-radius:50%;background:var(--purple);margin-top:6px;flex:none}.activity-row strong{display:block;font-size:11px}.activity-row small{color:var(--muted);font-size:10px}.empty{color:var(--muted);padding:16px 0;font-size:12px}
+    .notice{border:1px solid #ffad7233;background:#ffad720d;border-radius:15px;padding:13px 14px;color:#e8c6ae;font-size:11px;margin-top:14px}
+    .page-placeholder{display:none}.page-placeholder.show{display:block}.overview.hide{display:none}.placeholder-card{border:1px solid var(--line);background:#ffffff05;border-radius:18px;padding:24px;min-height:210px}.placeholder-card h2{margin:0 0 7px}.placeholder-card p{color:var(--muted);max-width:650px}.tag{display:inline-block;margin:5px 5px 0 0;border:1px solid var(--line);border-radius:999px;padding:5px 9px;color:#c9c1da;font-size:10px}
+    footer{margin-top:28px;color:#6f6a7d;font-size:10px}
+    @media(max-width:980px){.app{grid-template-columns:210px 1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.columns{grid-template-columns:1fr}}
+    @media(max-width:680px){.app{display:block}aside{position:sticky;top:0;z-index:5;padding:12px;border-right:0;border-bottom:1px solid var(--line);gap:12px}.brand{padding:0 4px}.nav-label,.aside-bottom{display:none}.nav{display:flex;overflow:auto;gap:5px}.nav button{white-space:nowrap;padding:8px 10px;font-size:11px}.nav .ico{width:auto}.top{align-items:flex-start}.preview{font-size:9px}.hero{padding:18px}.hero-mark{display:none}.metrics{gap:8px}.metric{padding:13px}.metric-value{font-size:22px}main{padding:18px 14px 30px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><div class="mark">D</div><div><strong>DrawlyBot</strong><small>CONTROL CENTER</small></div></div>
+    <div>
+      <div class="nav-label">УПРАВЛЕНИЕ</div>
+      <nav class="nav" id="nav">
+        <button class="active" data-page="overview"><span class="ico">◈</span>Обзор</button>
+        <button data-page="giveaways"><span class="ico">✦</span>Розыгрыши</button>
+        <button data-page="participants"><span class="ico">♙</span>Участники</button>
+        <button data-page="messages"><span class="ico">▤</span>Сообщения</button>
+        <button data-page="broadcast"><span class="ico">↗</span>Рассылки</button>
+        <button data-page="analytics"><span class="ico">▥</span>Статистика</button>
+      </nav>
+    </div>
+    <div>
+      <div class="nav-label">СИСТЕМА</div>
+      <nav class="nav">
+        <button data-page="settings"><span class="ico">⚙</span>Настройки</button>
+        <button data-page="devices"><span class="ico">▣</span>Устройства и облако</button>
+        <button data-page="backups"><span class="ico">◫</span>Резервные копии</button>
+        <button data-page="audit"><span class="ico">≋</span>Журнал действий</button>
+      </nav>
+    </div>
+    <div class="aside-bottom"><strong>Защита одного поллера</strong><p>Два телефона синхронизируются, но Telegram updates получает только ведущее устройство.</p></div>
+  </aside>
+  <main>
+    <header class="top">
+      <div><div class="eyebrow">MINEREAL_STUDIO / ADMIN</div><h1 id="page-title">Обзор системы</h1></div>
+      <div class="top-right"><span class="preview">ПРЕДПРОСМОТР · БЕЗ API</span><div class="avatar">D</div></div>
+    </header>
+    <section class="overview" id="overview">
+      <div class="hero"><div><div class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</div><h2>Всё управление — в одном месте.</h2><p>Розыгрыши, участники, сообщения, статистика, настройки и два устройства. Интерфейс рассчитан на телефон и компьютер и не использует тяжёлые UI-библиотеки.</p></div><div class="hero-mark">✧</div></div>
+      <div class="section-head"><h2>Ключевые показатели</h2><span>Данные появятся после подключения защищённого API</span></div>
+      <div class="metrics">
+        <div class="metric"><span class="metric-icon">♙</span><div class="metric-label">Пользователи</div><div class="metric-value">—</div><div class="metric-note">Всего в базе</div></div>
+        <div class="metric"><span class="metric-icon">✦</span><div class="metric-label">Розыгрыши</div><div class="metric-value">—</div><div class="metric-note">Открытые и завершённые</div></div>
+        <div class="metric"><span class="metric-icon">↗</span><div class="metric-label">Участия</div><div class="metric-value">—</div><div class="metric-note">Уникальные регистрации</div></div>
+        <div class="metric"><span class="metric-icon">▤</span><div class="metric-label">Обращения</div><div class="metric-value">—</div><div class="metric-note">Требуют ответа</div></div>
+      </div>
+      <div class="section-head"><h2>Состояние устройств</h2><span>Живой статус будет получать серверным способом</span></div>
+      <div class="columns">
+        <div class="devices">
+          <div class="device"><div class="device-left"><div class="device-icon">▣</div><div><strong>Телефон разработчика</strong><small>Статус ещё не получен</small></div></div><span class="state off">Не подключён</span></div>
+          <div class="device"><div class="device-left"><div class="device-icon">▣</div><div><strong>Телефон заказчика</strong><small>Статус ещё не получен</small></div></div><span class="state off">Не подключён</span></div>
+          <div class="notice">Панель не отправляет команды и не показывает выдуманные показатели. Сначала подключается серверная авторизация и проверка роли.</div>
+        </div>
+        <div class="panel"><div class="section-head" style="margin:0 0 5px"><h2>Последние события</h2><span>Лента</span></div><div class="activity"><div class="empty">Нет соединения с защищённым API. После подключения здесь появятся уведомления, сообщения участников, ошибки и события устройств.</div></div></div>
+      </div>
+    </section>
+    <section class="page-placeholder" id="placeholder">
+      <div class="placeholder-card"><div class="eyebrow">РАЗДЕЛ CONTROL CENTER</div><h2 id="placeholder-title">Раздел</h2><p id="placeholder-copy">Подключение раздела к общему серверному API ещё не включено. Все действия будут проверяться сервером по Telegram ID и роли администратора; общий облачный ключ в браузере не используется.</p><div id="placeholder-tags"></div><div class="notice">Это дизайн-основа интерфейса, а не работающая панель управления. Данные и команды не подменяются демонстрационными значениями.</div></div>
+    </section>
+    <footer>DrawlyBot Control Center · Lightweight web UI · API connection pending · No secrets stored in browser</footer>
+  </main>
+</div>
+<script>
+const pages={
+ overview:["Обзор системы","Сводка работы бота, статистика, устройства и последние события.",["Статус бота","Устройства","События"]],
+ giveaways:["Розыгрыши","Создание и управление розыгрышами, условия, расписание, предпросмотр сообщений и проблемные ссылки.",["Создать","Условия","Предпросмотр","Расписание"]],
+ participants:["Участники","Поиск, сегменты, история участника, спорные заявки и дубликаты.",["Поиск","Сегменты","История","Дубликаты"]],
+ messages:["Центр сообщений","Обращения участников, уведомления, апелляции и события системы в одной ленте.",["Входящие","Апелляции","Системные события"]],
+ broadcast:["Рассылки","Подготовка сообщений и вложений, предварительный просмотр и журнал доставки.",["Создать рассылку","Вложения","История"]],
+ analytics:["Статистика","Подробные показатели пользователей, регистраций, розыгрышей и активности.",["Пользователи","Участия","Динамика"]],
+ settings:["Настройки бота","Все настройки бота должны быть доступны здесь и синхронизироваться с Android-приложениями.",["Telegram","Условия","Уведомления","Публикации"]],
+ devices:["Устройства и облако","Единый статус двух телефонов, активный поллер, lease, очередь команд и синхронизация.",["Разработчик","Заказчик","Lease","Очередь"]],
+ backups:["Резервные копии","История копий, проверка целостности и безопасное восстановление.",["История","Проверка","Восстановление"]],
+ audit:["Журнал действий","Кто, когда и на каком устройстве изменил настройки или выполнил действие.",["Администраторы","Изменения","Ошибки"]]
+};
+document.getElementById("nav").addEventListener("click",e=>{
+ const button=e.target.closest("button[data-page]");if(!button)return;
+ document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b===button));
+ const key=button.dataset.page,p=pages[key];document.getElementById("page-title").textContent=p[0];
+ const overview=document.getElementById("overview"),placeholder=document.getElementById("placeholder");
+ overview.classList.toggle("hide",key!=="overview");placeholder.classList.toggle("show",key!=="overview");
+ document.getElementById("placeholder-title").textContent=p[0];
+ document.getElementById("placeholder-copy").textContent=p[1];
+ document.getElementById("placeholder-tags").innerHTML=p[2].map(x=>'<span class="tag">'+x+'</span>').join("");
+});
+</script>
+</body>
+</html>
