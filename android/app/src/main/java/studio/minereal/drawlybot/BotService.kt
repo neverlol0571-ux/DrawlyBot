@@ -230,6 +230,7 @@ class BotService : Service() {
                 val developerId = prefs.getString("developer_id", "").orEmpty()
                 val clientId = prefs.getString("client_id", "").orEmpty()
                 val username = prefs.getString("client_username", "").orEmpty()
+                val developerUsername = prefs.getString("developer_username", "").orEmpty()
                 val channel = prefs.getString("public_channel", "").orEmpty()
                 require(token.isNotBlank() && developerId.isNotBlank() && clientId.isNotBlank()) {
                     "Сначала заполни настройки бота"
@@ -241,7 +242,7 @@ class BotService : Service() {
                 val runtime = Python.getInstance().getModule("drawlybot.android_runtime")
                 runtime.callAttr(
                     "start_bot", token, developerId.toLong(), clientId.toLong(),
-                    username, channel, databaseFile.absolutePath
+                    username, channel, databaseFile.absolutePath, developerUsername
                 )
                 if (stopRequested) {
                     runtime.callAttr("stop_bot")
