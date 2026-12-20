@@ -162,6 +162,42 @@ class DrawlyBot:
         self.bot.send_message(chat_id, "\n".join(lines), disable_web_page_preview=True)
 
     def _register_handlers(self):
+        @self.bot.callback_query_handler(func=lambda call: (call.data or "").startswith("refdone:"))
+        def confirm_referral_chats(call):
+            try:
+                giveaway_id = int((call.data or "").split(":", 1)[1])
+                giveaway = self.db.get_giveaway_by_id(giveaway_id)
+                user = call.from_user
+                if not giveaway or giveaway["status"] != "open":
+                    self.bot.answer_callback_query(call.id, "Приём заявок уже закрыт.", show_alert=True)
+                    return
+                if self.is_admin(user.id):
+                    self.bot.answer_callback_query(call.id, "Администраторы не участвуют.", show_alert=True)
+                    return
+                required = json.loads(giveaway["required_channels_json"] or "[]")
+                for channel in required:
+                    try:
+                        member = self.bot.get_chat_member(channel, user.id)
+                        if member.status not in ("creator", "administrator", "member") and not (member.status == "restricted" and getattr(member, "is_member", False)):
+                            self.bot.answer_callback_query(call.id, "Сначала подпишись на все спонсорские каналы.", show_alert=True)
+                            return
+                    except Exception:
+                        self.bot.answer_callback_query(call.id, "Не удалось проверить спонсорскую подписку. Попробуй позже.", show_alert=True)
+                        return
+                number, status = self.db.join(
+                    giveaway_id, user.id, user.username, user.full_name or str(user.id),
+                    excluded_telegram_ids=self.config.admin_ids
+                )
+                if status == "joined":
+                    self.bot.send_message(call.message.chat.id, f"🎉 Готово! Ты зарегистрирован(а) под номером <b>#{number}</b>.")
+                elif status == "existing":
+                    self.bot.send_message(call.message.chat.id, f"ℹ️ Ты уже участвуешь под номером <b>#{number}</b>.")
+                elif status == "closed":
+                    self.bot.send_message(call.message.chat.id, "🔒 Приём заявок уже закрыт.")
+                self.bot.answer_callback_query(call.id, "Подтверждение принято.")
+            except Exception:
+                self.bot.answer_callback_query(call.id, "Не удалось подтвердить участие. Открой ссылку розыгрыша ещё раз.", show_alert=True)
+
         @self.bot.message_handler(commands=["start"])
         def start(message):
             user = message.from_user
@@ -186,14 +222,20 @@ class DrawlyBot:
                         requirements = {}
                     referral_chats = requirements.get("referral_chats", []) if isinstance(requirements, dict) else []
                     referral_bots = requirements.get("referral_bots", []) if isinstance(requirements, dict) else []
-                    referral_links = list(referral_chats) + list(referral_bots)
-                    if referral_links:
+                    if referral_chats:
                         referral_kb = types.InlineKeyboardMarkup(row_width=1)
-                        for index, link in enumerate(referral_links, 1):
-                            referral_kb.add(types.InlineKeyboardButton(text=f"🔗 Открыть партнёрскую ссылку {index}", url=link))
+                        for index, link in enumerate(referral_chats, 1):
+                            referral_kb.add(types.InlineKeyboardButton(text=f"📣 Открыть чат/канал {index}", url=link))
                         self.bot.send_message(message.chat.id,
-                            "🤝 <b>Партнёрские и реферальные ссылки</b>\\nЗдесь собраны ссылки организатора:",
+                            "🤝 <b>Реферальные каналы и группы</b>\\nПерейди по ссылкам, выполни условия организатора, затем нажми кнопку подтверждения. Подписку в этих чатах бот не проверяет.",
                             reply_markup=referral_kb, disable_web_page_preview=True)
+                    if referral_bots:
+                        bot_kb = types.InlineKeyboardMarkup(row_width=1)
+                        for index, link in enumerate(referral_bots, 1):
+                            bot_kb.add(types.InlineKeyboardButton(text=f"🤖 Открыть реферального бота {index}", url=link))
+                        self.bot.send_message(message.chat.id,
+                            "🤖 <b>Реферальные боты</b>\\nОткрой нужные боты по ссылкам ниже:",
+                            reply_markup=bot_kb, disable_web_page_preview=True)
                     try:
                         required = json.loads(giveaway["required_channels_json"] or "[]")
                     except (TypeError, ValueError):
@@ -209,6 +251,16 @@ class DrawlyBot:
                     if missing:
                         links = "\\n".join(f"• {html.escape(str(item))}" for item in required)
                         self.bot.reply_to(message, "Чтобы участвовать, вступи во все каналы и группы спонсоров, затем снова перейди по ссылке розыгрыша.\\n\\n" + links, disable_web_page_preview=True)
+                        return
+                    if referral_chats:
+                        confirm_kb = types.InlineKeyboardMarkup()
+                        confirm_kb.add(types.InlineKeyboardButton(
+                            text="✅ Я выполнил(а) условия",
+                            callback_data=f"refdone:{int(giveaway['id'])}"
+                        ))
+                        self.bot.send_message(message.chat.id,
+                            "Когда выполнишь условия в реферальных чатах и каналах, нажми подтверждение ниже.",
+                            reply_markup=confirm_kb)
                         return
                 number, status = self.db.join(
                     giveaway["id"], user.id, user.username,
