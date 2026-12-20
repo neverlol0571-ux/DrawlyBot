@@ -80,7 +80,7 @@ async function getWebStatus(): Promise<unknown> {
 }
 
 async function recordWebAuditEvent(
-  actorId: number,
+  actorId: string,
   role: string,
   outcome: "success" | "unavailable",
 ): Promise<void> {
