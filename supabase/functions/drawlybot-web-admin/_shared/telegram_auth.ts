@@ -45,8 +45,10 @@ export async function verifyTelegramInitData(
   }
   const rawUser = params.get("user");
   if (!rawUser) throw new Error("missing_user");
-  let user: Record<string, unknown>;
-  try { user = JSON.parse(rawUser); } catch { throw new Error("invalid_user"); }
+  let parsedUser: unknown;
+  try { parsedUser = JSON.parse(rawUser); } catch { throw new Error("invalid_user"); }
+  if (!parsedUser || typeof parsedUser !== "object" || Array.isArray(parsedUser)) throw new Error("invalid_user");
+  const user = parsedUser as Record<string, unknown>;
   const id = Number(user.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error("invalid_user_id");
   return { id: String(id), username: typeof user.username === "string" ? user.username : "" };
