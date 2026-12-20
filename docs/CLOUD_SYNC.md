@@ -61,7 +61,7 @@ The current function supports session authentication and a read-only `status` ac
 
 ## Current limitations
 
-- The web UI contains a read-only status client for Telegram Mini Apps. Live status remains unavailable until the Edge Function is deployed and configured with server-side secrets and the exact HTTPS origin.
+- The web UI contains a read-only status client for Telegram Mini Apps. It refreshes while visible and displays an unavailable state until the Edge Function is deployed and configured with server-side secrets and the exact HTTPS origin.
 - The Telegram Mini App function is an authentication scaffold, not a complete administration API.
 - Do not infer that a successful Python CI run verifies Android compilation or APK signing.
 - Do not enable browser-based control until authenticated endpoints, server-side role enforcement, and audit tests are complete.
