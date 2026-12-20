@@ -61,6 +61,12 @@ class WebAdminAssetTests(unittest.TestCase):
         self.assertIn('document.querySelectorAll(".nav").forEach', self.html)
         self.assertIn('if(!p)return;', self.html)
 
+    def test_live_diagnostics_use_only_returned_status_fields(self):
+        self.assertIn("function renderSectionDetails(key)", self.html)
+        self.assertIn('control.lease_expires_at', self.html)
+        self.assertIn('d.is_online===true', self.html)
+        self.assertIn("latestStatus=null", self.html)
+
     def test_only_read_only_status_action_is_requested(self):
         self.assertIn('action:"status"', self.html)
         self.assertNotIn('action:"start"', self.html)
