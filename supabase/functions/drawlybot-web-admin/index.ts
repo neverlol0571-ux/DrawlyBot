@@ -13,7 +13,8 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 async function hmac(keyBytes: Uint8Array, value: string): Promise<ArrayBuffer> {
-  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const keyBuffer = new Uint8Array(keyBytes).buffer as ArrayBuffer;
+  const key = await crypto.subtle.importKey("raw", keyBuffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return crypto.subtle.sign("HMAC", key, encoder.encode(value));
 }
 async function verifyTelegramInitData(initData: string, botToken: string): Promise<Record<string, string>> {
