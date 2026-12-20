@@ -62,6 +62,95 @@ class DrawlyBot:
         kb.row("⏰ Автозакрытие по МСК", "⚖️ Апелляции")
         return kb
 
+    def _admin_giveaway_overview(self, chat_id, giveaway):
+        """Show an admin-only overview instead of attempting participant registration."""
+        import json
+        giveaway_id = int(giveaway["id"])
+        participants = self.db.participants(giveaway_id)
+        total = len(participants)
+        mode = int(giveaway["participation_mode"] or 1)
+        try:
+            required = json.loads(giveaway["required_channels_json"] or "[]")
+        except (TypeError, ValueError):
+            required = []
+        try:
+            requirements = json.loads(giveaway["requirements_json"] or "{}")
+        except (TypeError, ValueError):
+            requirements = {}
+        if not isinstance(requirements, dict):
+            requirements = {}
+        referral_chats = requirements.get("referral_chats", [])
+        referral_bots = requirements.get("referral_bots", [])
+        status_names = {
+            "open": "🟢 Приём заявок открыт",
+            "closed": "🔒 Набор закрыт",
+            "drawing": "🎲 Подводим итоги",
+            "finished": "🏁 Завершён",
+        }
+        lines = [
+            "╭━━━ 🎁 <b>КАРТОЧКА РОЗЫГРЫША</b> ━━━╮",
+            f"🏷 <b>{html.escape(giveaway['title'] or 'Без названия')}</b>",
+            f"🆔 ID: <code>#{giveaway_id}</code>",
+            f"📌 Статус: <b>{status_names.get(giveaway['status'], html.escape(str(giveaway['status'])))}</b>",
+            f"🏆 Победителей: <b>{int(giveaway['winner_count'])}</b>",
+            f"👥 Участников всего: <b>{total}</b>",
+        ]
+        if giveaway["description"]:
+            lines += ["", "📝 <b>Описание</b>", html.escape(giveaway["description"])]
+        if mode == 2:
+            lines += [
+                "",
+                "✅ <b>Условия участия</b>",
+                f"Выполнили проверку при регистрации: <b>{total}</b>",
+                "ℹ️ Участник попадает в список только после успешной проверки всех обязательных каналов.",
+            ]
+            if required:
+                lines += ["", "📣 <b>Обязательные каналы и группы</b>"]
+                for index, ref in enumerate(required, 1):
+                    ref = str(ref).strip()
+                    label, url = ref, None
+                    try:
+                        chat = self.bot.get_chat(ref)
+                        label = getattr(chat, "title", None) or (("@" + chat.username) if getattr(chat, "username", None) else ref)
+                        username = getattr(chat, "username", None)
+                        invite = getattr(chat, "invite_link", None)
+                        url = f"https://t.me/{username}" if username else invite
+                    except Exception:
+                        if ref.startswith("@"):
+                            url = "https://t.me/" + ref[1:]
+                        elif ref.startswith(("https://t.me/", "http://t.me/")):
+                            url = ref
+                    safe_label = html.escape(str(label))
+                    if url and str(url).startswith(("https://", "http://", "tg://")):
+                        lines.append(f"{index}. 🔗 <a href=\"{html.escape(str(url), quote=True)}\">{safe_label}</a>")
+                    else:
+                        lines.append(f"{index}. 🔗 {safe_label} <i>(ссылка недоступна)</i>")
+            if referral_chats or referral_bots:
+                lines += ["", "🤝 <b>Партнёрские и реферальные ссылки</b>"]
+                for ref in list(referral_chats) + list(referral_bots):
+                    ref = str(ref).strip()
+                    label, url = ref, ref
+                    try:
+                        chat = self.bot.get_chat(ref)
+                        label = getattr(chat, "title", None) or (("@" + chat.username) if getattr(chat, "username", None) else ref)
+                        username = getattr(chat, "username", None)
+                        if username:
+                            url = "https://t.me/" + username
+                        else:
+                            url = getattr(chat, "invite_link", None) or ref
+                    except Exception:
+                        pass
+                    safe_label = html.escape(str(label))
+                    if url and str(url).startswith(("https://", "http://", "tg://")):
+                        lines.append(f"• <a href=\"{html.escape(str(url), quote=True)}\">{safe_label}</a>")
+                    else:
+                        lines.append(f"• {safe_label}")
+        else:
+            lines += ["", "✨ <b>Условия участия:</b> не требуются."]
+        lines += ["", "🛡 <i>Ты просматриваешь розыгрыш как администратор. Запись участника не создаётся.</i>",
+                  "╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯"]
+        self.bot.send_message(chat_id, "\n".join(lines), disable_web_page_preview=True)
+
     def _register_handlers(self):
         @self.bot.message_handler(commands=["start"])
         def start(message):
@@ -77,7 +166,7 @@ class DrawlyBot:
                     self.bot.reply_to(message, "Эта ссылка недействительна.")
                     return
                 if self.is_admin(user.id):
-                    self.bot.reply_to(message, "🛡 Администраторам запрещено участвовать в розыгрышах. Ты можешь управлять ими через панель администратора.")
+                    self._admin_giveaway_overview(message.chat.id, giveaway)
                     return
                 if int(giveaway["participation_mode"] or 1) == 2:
                     import json
