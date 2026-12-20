@@ -83,6 +83,30 @@ function parseIds(value: string | undefined): Set<string> {
   return new Set((value || "").split(",").map((part) => part.trim()).filter((part) => /^\d+$/.test(part)));
 }
 
+async function getWebStatus(): Promise<unknown> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!supabaseUrl || !serviceRoleKey) throw new Error("status_unavailable");
+  const response = await fetch(
+    `${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/drawlybot_web_status`,
+    {
+      method: "POST",
+      headers: {
+        "apikey": serviceRoleKey,
+        "Authorization": `Bearer ${serviceRoleKey}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  if (!response.ok) throw new Error("status_unavailable");
+  const result: unknown = await response.json();
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    throw new Error("status_unavailable");
+  }
+  return result;
+}
+
 Deno.serve(async (req: Request) => {
   const origin = Deno.env.get("DRAWLYBOT_WEB_ORIGIN") || "";
   const requestOrigin = req.headers.get("Origin") || "";
@@ -121,7 +145,7 @@ Deno.serve(async (req: Request) => {
     );
   }
   try {
-    if (body.action !== "session" || typeof body.initData !== "string") {
+    if ((body.action !== "session" && body.action !== "status") || typeof body.initData !== "string") {
       return Response.json({ error: "unsupported_action" }, { status: 400, headers });
     }
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
@@ -131,6 +155,19 @@ Deno.serve(async (req: Request) => {
     const clientIds = parseIds(Deno.env.get("DRAWLYBOT_CLIENT_IDS"));
     const role = developerIds.has(user.id) ? "developer" : clientIds.has(user.id) ? "client" : "denied";
     if (role === "denied") return Response.json({ error: "not_authorized" }, { status: 403, headers });
+    if (body.action === "status") {
+      try {
+        const status = await getWebStatus();
+        return Response.json({
+          authenticated: true,
+          user: { id: user.id, username: user.username },
+          role,
+          status,
+        }, { headers });
+      } catch {
+        return Response.json({ error: "status_unavailable" }, { status: 503, headers });
+      }
+    }
     return Response.json({
       authenticated: true,
       user: { id: user.id, username: user.username },
