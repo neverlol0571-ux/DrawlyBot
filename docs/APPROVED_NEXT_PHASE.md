@@ -1,95 +1,50 @@
-# DrawlyBot — подтверждённый объём следующего этапа
+# DrawlyBot Control Center — safe administration scope
 
-Этот документ фиксирует только функции, которые пользователь выбрал. Отклонённые предложения не включать.
+This document defines the web and companion-app work that can continue independently of any prize-draw workflow.
 
-## Принятые функции
+## Supported scope
 
-1. **Центр уведомлений в Android-приложении.** Единая лента обращений и сообщений участников, апелляций, системных предупреждений, событий розыгрышей, синхронизации и состояний двух устройств. Telegram остаётся каналом общения; приложение агрегирует события и позволяет открыть источник.
-2. **Предпросмотр участника.** До публикации показывает точный текст объявления, сообщение с условиями, ссылки и inline-кнопки. Отдельно проверяет, что кнопки имеют корректные callback/deep-link назначения; предпросмотр не должен отправлять реальные сообщения участникам.
-3. **Тест ссылок перед публикацией.** Проверяет формат, доступность спонсорских чатов и права бота. Для реферальных чатов/каналов не проверяет членство; там остаётся самостоятельное подтверждение участника.
-4. **Панель проблемных условий.** Показывает спонсорские чаты, где бот недоступен, потерял права или не может проверить участника.
-5. **Тихий режим.** Переключатель на этапе создания каждого розыгрыша. По умолчанию выключен. Когда включён, ограничивает частоту необязательных служебных напоминаний; обязательные системные сообщения и сообщения о результате не скрываются.
-6. **Сегменты участников.** Фильтры по статусу участия, прохождению спонсорских условий, наличию обращений и дате регистрации. Фильтры не меняют список, используемый жеребьёвкой.
-7. **История участника.** Хронология регистраций, подтверждений условий, обращений, решений модератора и уведомлений о результате.
-8. **Пометка спорной заявки.** Временная ручная пометка с причиной и автором. Сама по себе не удаляет участника и не меняет результат случайного выбора.
-9. **Контроль сроков.** Проверяет расписание, прошедшие даты, ошибки автозакрытия и конфликты состояний.
-10. **Отложенная публикация.** Создание объявления заранее с датой и временем отправки. Не подменяет дату автоматического закрытия набора.
-11. **Поиск дубликатов участников.** Ищет повторные записи одного Telegram ID и показывает число уникальных участников; уникальное ограничение БД остаётся главным механизмом защиты.
-12. **История изменений.** Фиксирует автора, время, объект и значения до/после для настроек и условий розыгрыша.
-13. **Проверка резервной копии.** Проверяет структуру и целостность в отдельной временной базе, не перезаписывая рабочие данные.
-14. **Режим обслуживания.** Блокирует создание и изменение розыгрышей на время обновления, не ломая уже опубликованные страницы участия и чтение результатов.
+- Device health: developer phone, client phone, online heartbeat, active service state, last contact and app version.
+- Cloud control diagnostics: lease owner, lease expiry, command generation, queue health and stale-command visibility.
+- Generic system messages: service notices, error reports and delivery diagnostics.
+- Moderation and support tooling for ordinary community safety, not participant eligibility or prize-draw administration.
+- Backups: list, integrity checks, export and restore of generic service configuration and logs. Secrets must be excluded.
+- Audit: administrator identity, device, timestamp, action and result.
+- Settings: safe service configuration and notification preferences.
+- Role-aware access: developer and client identities resolved server-side from trusted configuration.
 
-## Сайт DrawlyBot Control Center
+## Explicit exclusions
 
-Сайт должен стать полным административным интерфейсом, а не второй урезанной панелью. Все настройки, доступные в Telegram и Android-приложениях, должны иметь эквивалентный раздел на сайте и работать через общий серверный API.
+The web panel and future server APIs must not provide prize-draw creation or operation, participant registration or tracking, entry-condition verification, random winner selection, winner management, prize-result messaging, or any related workflows.
 
-Разделы:
-- Главная панель: состояние бота, два устройства, текущий ведущий, ошибки и сводные показатели.
-- Розыгрыши: создание, просмотр, изменение, закрытие, расписание, условия, участники, апелляции и результаты.
-- Участники: поиск, сегменты, история, обращения и модерация.
-- Сообщения: центр уведомлений, обращения, история сообщений и рассылки.
-- Аналитика: подробные сводные показатели бота и розыгрышей.
-- Настройки: все параметры бота, каналов, условий, публикаций и уведомлений.
-- Устройства и облако: heartbeat, активный поллер, синхронизация, очередь команд, версия, сеть и история передачи данных.
-- Резервные копии: история, проверка и восстановление.
-- Журнал: история действий и технические события.
+## Architecture and security
 
-### Внешний вид и производительность
+- Web authentication uses Telegram Mini App `initData`, verified server-side with the bot token and a short validity window.
+- Role membership is read from server-only environment configuration. A browser-supplied Telegram ID is never sufficient.
+- Every future API operation must independently verify the signed initData and enforce its role server-side.
+- Never put Telegram bot tokens, Supabase service-role keys, or the shared Android device-control key in browser code.
+- The web UI remains a design foundation until a complete authenticated API and role checks are implemented.
+- Keep the single-active-poller lease invariant for the Android service. A standby phone must not start a second Telegram polling loop.
+- Backups and logs must not include Telegram credentials or other secrets.
 
-- Тёмная премиальная тема с фиолетовыми и оранжевыми акцентами, аккуратными стеклянными поверхностями, читаемой типографикой и умеренными анимациями.
-- Адаптация для телефона и компьютера.
-- Лёгкий интерфейс без тяжёлых UI-фреймворков и бесконечных фоновых опросов.
-- Для живого статуса использовать подписку/события, где это безопасно и доступно; резервный polling — с увеличивающимся интервалом.
-- Сайт не должен хранить общий device-control key или service-role key в браузере.
+## Authentication scaffold
 
-### Авторизация и права
+Source: `supabase/functions/drawlybot-web-admin/index.ts`.
 
-- Telegram ID разработчика — роль developer с полным доступом.
-- Telegram ID заказчика — роль client с согласованным набором административных действий.
-- Сервер проверяет роль для каждой операции; скрытая кнопка не является защитой.
-- Для веб-входа использовать проверяемую Telegram Web App initData подпись или другой серверно проверяемый способ. Не доверять Telegram ID, присланному обычным JavaScript полем.
-- Не использовать общий облачный ключ телефона как веб-пароль.
+Required server environment variables:
+- `TELEGRAM_BOT_TOKEN`
+- `DRAWLYBOT_DEVELOPER_IDS` — comma-separated numeric Telegram IDs
+- `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric Telegram IDs
+- `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin
 
-## Синхронизация двух телефонов
+The current function only authenticates a session and returns a role with generic permissions. It does not expose administrative data or commands and is not yet deployed.
 
-- Ровно один активный Telegram getUpdates poller.
-- Второй телефон показывает фактическое состояние ведущего, но его кнопки запуска/перезапуска заблокированы, пока другой телефон владеет действующей арендой.
-- После подтверждённой остановки lease освобождается, и любой из телефонов может стать ведущим при следующем запуске.
-- Команды имеют ID и generation. Новая команда отменяет устаревшие невыполненные команды.
-- Различать desired state и фактическое состояние, показывать «команда принята», «выполняется», «выполнена» или «ошибка».
-- Перед освобождением lease публиковать последнее фактическое состояние.
-- При потере облака ведущий прекращает локальный polling до истечения lease, чтобы не допустить split-brain.
-- Синхронизировать розыгрыши, участников, итоги, обращения, модерацию, настройки, уведомления и журнальные события; токен Telegram и другие секреты не передавать в публичный веб-клиент.
-- Офлайн-события хранятся в outbox и отправляются с тем же event_id после восстановления сети.
+## Acceptance checks
 
-## Не добавлять
-
-- Повторную отправку уже отправленных объявлений как отдельную функцию.
-- Конструктор условий как дублирующий существующий механизм.
-- Черновики.
-- Копирование настроек розыгрыша.
-- Шаблоны сообщений.
-- Передачу организатора как отдельную функцию.
-
-## Критерии готовности
-
-- Предпросмотр совпадает с реальным сообщением Telegram и все его кнопки проверены.
-- Тихий режим по умолчанию выключен и задаётся отдельно для каждого розыгрыша.
-- Фильтры и пометки не влияют на случайный выбор победителей.
-- Сайт и Android используют один серверный источник настроек и одну модель ролей.
-- Два устройства проходят тесты: старт с каждого по очереди, блокировка второго старта, остановка, повторный запуск, потеря сети, возврат сети, просроченный lease и очередь устаревших команд.
-- Ни одна функция не считается готовой только по факту компиляции; нужны интеграционные проверки.
-
-## Web authentication foundation
-
-Source scaffold: `supabase/functions/drawlybot-web-admin/index.ts`.
-
-It validates Telegram Mini App `initData` server-side using the bot-token HMAC algorithm, rejects data older than 10 minutes, and resolves roles from server-only allowlists. It does not trust a Telegram ID supplied as a standalone browser field.
-
-Required server environment variables before deployment:
-- `TELEGRAM_BOT_TOKEN` — secret; never place in browser code or Git.
-- `DRAWLYBOT_DEVELOPER_IDS` — comma-separated numeric developer Telegram IDs.
-- `DRAWLYBOT_CLIENT_IDS` — comma-separated numeric client Telegram IDs.
-- `DRAWLYBOT_WEB_ORIGIN` — exact HTTPS origin allowed by CORS.
-
-This is authentication scaffolding only. It does not yet expose giveaway, participant, broadcast, backup, or device-control operations and must not be presented as a fully functional admin API. Every future operation must revalidate Telegram initData and enforce the role on the server, not trust the returned permissions array in JavaScript.
+- An unknown Telegram ID is denied.
+- A modified or expired initData signature is denied.
+- Developer and client roles are resolved from server-side allowlists.
+- Every future API action is denied by default until an explicit role check is implemented.
+- Browser assets contain no secret keys.
+- Offline PWA caching contains only static UI assets; no private data is cached.
+- Two-device tests confirm one active Telegram poller and safe lease handoff.
