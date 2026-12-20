@@ -121,6 +121,46 @@ async function recordWebAuditEvent(
   if (!response.ok) throw new Error("audit_unavailable");
 }
 
+async function getRecentAudit(actorId: string): Promise<unknown[]> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS") || "";
+  const legacyServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  let secretKey = legacyServiceRoleKey;
+  let useLegacyJwt = Boolean(legacyServiceRoleKey);
+  if (secretKeysRaw) {
+    const secretKeys: unknown = JSON.parse(secretKeysRaw);
+    if (secretKeys && typeof secretKeys === "object" && !Array.isArray(secretKeys)) {
+      const defaultKey = (secretKeys as Record<string, unknown>).default;
+      if (typeof defaultKey === "string" && defaultKey.length > 0) {
+        secretKey = defaultKey;
+        useLegacyJwt = false;
+      }
+    }
+  }
+  if (!supabaseUrl || !secretKey) throw new Error("audit_unavailable");
+  const authHeaders: Record<string, string> = {
+    "apikey": secretKey,
+    "Content-Type": "application/json",
+  };
+  if (useLegacyJwt) authHeaders["Authorization"] = `Bearer ${secretKey}`;
+  const response = await fetch(
+    `${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/drawlybot_web_audit_recent`,
+    {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        p_limit: 50,
+        p_actor_telegram_id: actorId,
+        p_actor_role: "developer",
+      }),
+    },
+  );
+  if (!response.ok) throw new Error("audit_unavailable");
+  const result: unknown = await response.json();
+  if (!Array.isArray(result)) throw new Error("audit_unavailable");
+  return result;
+}
+
 Deno.serve(async (req: Request) => {
   const origin = Deno.env.get("DRAWLYBOT_WEB_ORIGIN") || "";
   const requestOrigin = req.headers.get("Origin") || "";
@@ -159,7 +199,7 @@ Deno.serve(async (req: Request) => {
     );
   }
   try {
-    if ((body.action !== "session" && body.action !== "status") || typeof body.initData !== "string") {
+    if ((body.action !== "session" && body.action !== "status" && body.action !== "audit") || typeof body.initData !== "string") {
       return Response.json({ error: "unsupported_action" }, { status: 400, headers });
     }
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
@@ -169,6 +209,17 @@ Deno.serve(async (req: Request) => {
     const clientIds = parseTelegramIds(Deno.env.get("DRAWLYBOT_CLIENT_IDS"));
     const role = resolveWebAdminRole(user.id, developerIds, clientIds);
     if (role === "denied") return Response.json({ error: "not_authorized" }, { status: 403, headers });
+    if (body.action === "audit") {
+      if (role !== "developer") {
+        return Response.json({ error: "not_authorized" }, { status: 403, headers });
+      }
+      try {
+        const events = await getRecentAudit(user.id);
+        return Response.json({ authenticated: true, role, events }, { headers });
+      } catch {
+        return Response.json({ error: "audit_unavailable" }, { status: 503, headers });
+      }
+    }
     if (body.action === "status") {
       try {
         const status = await getWebStatus();
