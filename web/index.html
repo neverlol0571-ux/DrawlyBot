@@ -38,11 +38,9 @@
       <div class="nav-label">УПРАВЛЕНИЕ</div>
       <nav class="nav" id="nav">
         <button class="active" data-page="overview"><span class="ico">◈</span>Обзор</button>
-        <button data-page="giveaways"><span class="ico">✦</span>Розыгрыши</button>
-        <button data-page="participants"><span class="ico">♙</span>Участники</button>
-        <button data-page="messages"><span class="ico">▤</span>Сообщения</button>
-        <button data-page="broadcast"><span class="ico">↗</span>Рассылки</button>
-        <button data-page="analytics"><span class="ico">▥</span>Статистика</button>
+        <button data-page="messages"><span class="ico">▤</span>Системные сообщения</button>
+        <button data-page="notifications"><span class="ico">↗</span>Уведомления</button>
+        <button data-page="analytics"><span class="ico">▥</span>Диагностика</button>
       </nav>
     </div>
     <div>
@@ -62,13 +60,13 @@
       <div class="top-right"><span class="preview">ПРЕДПРОСМОТР · БЕЗ API</span><div class="avatar">D</div></div>
     </header>
     <section class="overview" id="overview">
-      <div class="hero"><div><div class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</div><h2>Всё управление — в одном месте.</h2><p>Розыгрыши, участники, сообщения, статистика, настройки и два устройства. Интерфейс рассчитан на телефон и компьютер и не использует тяжёлые UI-библиотеки.</p></div><div class="hero-mark">✧</div></div>
+      <div class="hero"><div><div class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</div><h2>Всё управление — в одном месте.</h2><p>Состояние сервиса, сообщения, диагностика, настройки и два устройства. Интерфейс рассчитан на телефон и компьютер и не использует тяжёлые UI-библиотеки.</p></div><div class="hero-mark">✧</div></div>
       <div class="section-head"><h2>Ключевые показатели</h2><span>Данные появятся после подключения защищённого API</span></div>
       <div class="metrics">
-        <div class="metric"><span class="metric-icon">♙</span><div class="metric-label">Пользователи</div><div class="metric-value">—</div><div class="metric-note">Всего в базе</div></div>
-        <div class="metric"><span class="metric-icon">✦</span><div class="metric-label">Розыгрыши</div><div class="metric-value">—</div><div class="metric-note">Открытые и завершённые</div></div>
-        <div class="metric"><span class="metric-icon">↗</span><div class="metric-label">Участия</div><div class="metric-value">—</div><div class="metric-note">Уникальные регистрации</div></div>
-        <div class="metric"><span class="metric-icon">▤</span><div class="metric-label">Обращения</div><div class="metric-value">—</div><div class="metric-note">Требуют ответа</div></div>
+        <div class="metric"><span class="metric-icon">♙</span><div class="metric-label">Устройства</div><div class="metric-value">—</div><div class="metric-note">Подключённые устройства</div></div>
+        <div class="metric"><span class="metric-icon">✦</span><div class="metric-label">Сервис</div><div class="metric-value">—</div><div class="metric-note">Текущее состояние</div></div>
+        <div class="metric"><span class="metric-icon">↗</span><div class="metric-label">Ошибки</div><div class="metric-value">—</div><div class="metric-note">За выбранный период</div></div>
+        <div class="metric"><span class="metric-icon">▤</span><div class="metric-label">Сообщения</div><div class="metric-value">—</div><div class="metric-note">Системные уведомления</div></div>
       </div>
       <div class="section-head"><h2>Состояние устройств</h2><span>Живой статус будет получать серверным способом</span></div>
       <div class="columns">
@@ -89,14 +87,13 @@
 <script>
 const pages={
  overview:["Обзор системы","Сводка работы бота, статистика, устройства и последние события.",["Статус бота","Устройства","События"]],
- giveaways:["Розыгрыши","Создание и управление розыгрышами, условия, расписание, предпросмотр сообщений и проблемные ссылки.",["Создать","Условия","Предпросмотр","Расписание"]],
- participants:["Участники","Поиск, сегменты, история участника, спорные заявки и дубликаты.",["Поиск","Сегменты","История","Дубликаты"]],
- messages:["Центр сообщений","Обращения участников, уведомления, апелляции и события системы в одной ленте.",["Входящие","Апелляции","Системные события"]],
- broadcast:["Рассылки","Подготовка сообщений и вложений, предварительный просмотр и журнал доставки.",["Создать рассылку","Вложения","История"]],
- analytics:["Статистика","Подробные показатели пользователей, регистраций, розыгрышей и активности.",["Пользователи","Участия","Динамика"]],
- settings:["Настройки бота","Все настройки бота должны быть доступны здесь и синхронизироваться с Android-приложениями.",["Telegram","Условия","Уведомления","Публикации"]],
+
+ messages:["Системные сообщения","Системные уведомления, ошибки и события службы в одной ленте.",["События","Ошибки","Предупреждения"]],
+ notifications:["Уведомления","Состояние доставки служебных уведомлений и журнал отправки.",["Очередь","Доставка","История"]],
+ analytics:["Диагностика","Состояние фоновой службы, синхронизации, задержки и ошибки устройств.",["Служба","Синхронизация","Ошибки"]],
+ settings:["Настройки бота","Безопасные общие настройки службы, синхронизации и уведомлений.",["Telegram","Условия","Уведомления","Публикации"]],
  devices:["Устройства и облако","Единый статус двух телефонов, активный поллер, lease, очередь команд и синхронизация.",["Разработчик","Заказчик","Lease","Очередь"]],
- backups:["Резервные копии","История копий, проверка целостности и безопасное восстановление.",["История","Проверка","Восстановление"]],
+ backups:["Резервные копии","История резервных копий, проверка целостности и безопасное восстановление конфигурации службы.",["История","Проверка","Восстановление"]],
  audit:["Журнал действий","Кто, когда и на каком устройстве изменил настройки или выполнил действие.",["Администраторы","Изменения","Ошибки"]]
 };
 document.getElementById("nav").addEventListener("click",e=>{
