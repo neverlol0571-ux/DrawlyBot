@@ -94,7 +94,7 @@ const pages={
  settings:["Настройки службы","Безопасные общие настройки службы, синхронизации и уведомлений.",["Соединение","Синхронизация","Уведомления","Диагностика"]],
  devices:["Устройства и облако","Единый статус двух телефонов, активный поллер, lease, очередь команд и синхронизация.",["Разработчик","Заказчик","Lease","Очередь"]],
  backups:["Резервные копии","История резервных копий, проверка целостности и безопасное восстановление конфигурации службы.",["История","Проверка","Восстановление"]],
- audit:["Журнал действий","Кто, когда и на каком устройстве изменил настройки или выполнил действие.",["Администраторы","Изменения","Ошибки"]]
+ audit:["Журнал действий","История входов в панель и просмотров системного статуса. Доступна разработчику.",["Администраторы","Просмотры статуса","Результаты"]]
 };
 document.querySelectorAll(".nav").forEach(nav=>nav.addEventListener("click",e=>{
  const button=e.target.closest("button[data-page]");if(!button)return;
@@ -138,6 +138,34 @@ function renderStatus(payload){
   details.append(name,meta);left.append(icon,details);
   const state=document.createElement("span");state.className="state "+(d.is_online?"":"off");state.textContent=d.is_online?"В сети": "Не в сети";
   card.append(left,state);deviceList.append(card);
+ }
+}
+async function renderAuditDetails(root){
+ const panel=document.createElement("div");panel.className="panel";panel.style.marginTop="18px";
+ const heading=document.createElement("h3");heading.textContent="Последние события · до 50 записей";panel.append(heading);
+ root.append(panel);
+ if(!telegram?.initData){const note=document.createElement("p");note.textContent="Откройте панель внутри Telegram.";panel.append(note);return;}
+ const loading=document.createElement("p");loading.textContent="Загружаем журнал…";panel.append(loading);
+ try{
+  const response=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"audit",initData:telegram.initData}),cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||"audit_unavailable");
+  if(data.role!=="developer"||!Array.isArray(data.events))throw new Error("not_authorized");
+  loading.remove();
+  if(!data.events.length){const empty=document.createElement("p");empty.textContent="Записей пока нет.";panel.append(empty);return;}
+  for(const event of data.events){
+   const row=document.createElement("div");row.className="activity-row";
+   const dot=document.createElement("span");dot.className="dot";
+   const details=document.createElement("div");
+   const title=document.createElement("strong");title.textContent=event.action==="audit_viewed"?"Просмотр журнала":"Просмотр статуса";
+   const meta=document.createElement("small");
+   const date=event.occurred_at?new Date(event.occurred_at).toLocaleString():"Время неизвестно";
+   const actor=String(event.actor_telegram_id||"неизвестно");
+   meta.textContent=date+" · Telegram ID "+actor+" · "+String(event.actor_role||"")+" · "+String(event.outcome||"");
+   details.append(title,meta);row.append(dot,details);panel.append(row);
+  }
+ }catch(error){
+  loading.textContent=error.message==="not_authorized"?"Доступ к журналу есть только у разработчика.":"Не удалось получить журнал. Проверьте серверную функцию.";
  }
 }
 function renderSectionDetails(key){
