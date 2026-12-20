@@ -68,3 +68,6 @@ The web design foundation must not be presented as a functioning admin panel unt
 The web-admin Edge Function accepts the `status` action after validating Telegram Mini App `initData` and resolving the developer/client role from server-only allowlists. It calls `public.drawlybot_web_status()` using the server-side Supabase service-role key. The SQL function returns only device presence, app version, reported service state, and lease/control metadata; it omits device credentials and error payloads.
 
 The RPC is executable by `service_role` only. It is not granted to `anon` or `authenticated`. The Edge Function is source code only until its required secrets are configured and it is deployed. The web UI is still not connected to it.
+
+
+The Control Center includes a read-only Telegram Mini App status client. It is not live until the `drawlybot-web-admin` Edge Function is deployed and configured with its server-side secrets and exact HTTPS origin. No service-role key or device-control credential is shipped to the browser.
