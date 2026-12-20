@@ -58,10 +58,20 @@ class BotService : Service() {
         when (intent?.action) {
             ACTION_DISCONNECT_CLOUD -> {
                 securePrefs().edit().putBoolean("cloud_sync_enabled", false).apply()
-                cloudStop.set(true)
-                cloudLeader = false
-                publishStatus(if (Python.isStarted()) "Работает локально · облако отключено" else "Остановлен · локальный режим")
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                startForeground(NOTIFICATION_ID, notification("Останавливаем бота и безопасно отключаем облако…"))
+                // Never release the single-poller lease while this phone may still be polling Telegram.
+                stopPythonBot {
+                    cloudStop.set(true)
+                    Thread({
+                        try { cloudThread?.join(10_000L) } catch (_: InterruptedException) { }
+                        cloudLeader = false
+                        handler.post {
+                            publishStatus("Бот остановлен · облако отключено")
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf(startId)
+                        }
+                    }, "DrawlyBotCloudDisconnect").start()
+                }
             }
             ACTION_PREPARE_RESTORE -> {
                 preparingRestore = true
@@ -320,7 +330,7 @@ class BotService : Service() {
     private fun requestCloudCommand(key: String, command: String) {
         Thread({
             try {
-                CloudControlClient(key).call(
+                val response = CloudControlClient(key).call(
                     "request",
                     JSONObject()
                         .put("command", command)
@@ -328,7 +338,11 @@ class BotService : Service() {
                         .put("device_name", Build.MODEL ?: "Android")
                         .put("requested_by", deviceId())
                 )
-                publishStatus("Облачная команда отправлена: $command")
+                if (!response.optBoolean("ok", false)) {
+                    throw IllegalStateException("Сервер не подтвердил команду")
+                }
+                val generation = response.optLong("generation", -1L)
+                publishStatus("Команда $command принята облаком · операция #$generation")
             } catch (error: Exception) {
                 publishStatus("Ошибка облачной команды: ${error.message ?: "сеть недоступна"}")
             }
@@ -466,13 +480,37 @@ class BotService : Service() {
                         // Keep the local bot alive during temporary cloud outages. When the connection
                         // returns, the lease claim decides whether this device may continue polling.
                         if (consecutiveFailures >= 3) {
+                            val hadLease = cloudLeader || wasLeader
                             cloudLeader = false
-                            publishStatus("Облако временно недоступно · бот продолжает локальную работу; повторяем подключение")
+                            if (hadLease) {
+                                // Stop polling before the server lease can expire; otherwise a second phone
+                                // could acquire the lease while this phone continues getUpdates offline.
+                                val stopped = awaitStopPythonBot()
+                                wasLeader = false
+                                publishStatus("Потеряна связь с облаком · локальный поллер остановлен для защиты от дублей (${stopped.second})")
+                            } else {
+                                publishStatus("Облако временно недоступно · ожидаем восстановления связи")
+                            }
                         }
                     }
                     try { Thread.sleep(5000) } catch (_: InterruptedException) { break }
                 }
-                try { client.call("release", JSONObject().put("device_id", id)) } catch (_: Exception) { }
+                // Publish the final observed bot state before releasing the lease.
+                // This prevents a freshly stopped device from looking like an active poller.
+                try {
+                    val finalState = try {
+                        if (Python.isStarted()) Python.getInstance().getModule("drawlybot.android_runtime")
+                            .callAttr("runtime_status").toString()
+                        else "stopped"
+                    } catch (_: Exception) { "stopped" }
+                    client.call("heartbeat", JSONObject()
+                        .put("device_id", id)
+                        .put("device_name", Build.MODEL ?: "Android")
+                        .put("platform", "android")
+                        .put("app_version", "0.4.4")
+                        .put("bot_state", if (finalState == "running") "running" else "stopped"))
+                    client.call("release", JSONObject().put("device_id", id))
+                } catch (_: Exception) { }
                 cloudLeader = false
             }, "DrawlyBotCloudControl").also { it.isDaemon = true; it.start() }
         }
