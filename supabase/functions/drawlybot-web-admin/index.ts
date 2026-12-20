@@ -45,6 +45,39 @@ async function verifyTelegramInitData(initData: string, botToken: string): Promi
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error("invalid_user_id");
   return { id: String(id), username: typeof user.username === "string" ? user.username : "" };
 }
+
+async function readJsonLimited(req: Request, maxBytes: number): Promise<unknown> {
+  const reader = req.body?.getReader();
+  if (!reader) throw new Error("invalid_request_body");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("request_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error("invalid_request_body");
+  }
+}
+
 function parseIds(value: string | undefined): Set<string> {
   return new Set((value || "").split(",").map((part) => part.trim()).filter((part) => /^\d+$/.test(part)));
 }
@@ -69,16 +102,22 @@ Deno.serve(async (req: Request) => {
     return Response.json({ error: "content_type_must_be_json" }, { status: 415, headers });
   }
   const contentLength = Number(req.headers.get("Content-Length") || 0);
-  if (contentLength > 16384) return Response.json({ error: "request_too_large" }, { status: 413, headers });
+  if (Number.isFinite(contentLength) && contentLength > 16384) {
+    return Response.json({ error: "request_too_large" }, { status: 413, headers });
+  }
   let body: Record<string, unknown>;
   try {
-    const parsed: unknown = await req.json();
+    const parsed = await readJsonLimited(req, 16384);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return Response.json({ error: "invalid_request_body" }, { status: 400, headers });
     }
     body = parsed as Record<string, unknown>;
-  } catch {
-    return Response.json({ error: "invalid_request_body" }, { status: 400, headers });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "invalid_request_body";
+    return Response.json(
+      { error: code === "request_too_large" ? code : "invalid_request_body" },
+      { status: code === "request_too_large" ? 413 : 400, headers },
+    );
   }
   try {
     if (body.action !== "session" || typeof body.initData !== "string") {
