@@ -153,11 +153,11 @@ class DrawlyBot:
             _, label = self._telegram_link_kind(url, known_type)
             if expected_kind == "bot":
                 label = "🤖 Запустить бота"
-            elif expected_kind == "channel" and known_type == "channel":
+            elif expected_kind == "channel":
                 label = "📣 Подписаться на канал"
-            elif expected_kind == "group" and known_type in ("group", "supergroup"):
+            elif expected_kind == "group":
                 label = "👥 Открыть группу"
-            keyboard.add(types.InlineKeyboardButton(text=label if fallback_label is None else fallback_label, url=url))
+            keyboard.add(types.InlineKeyboardButton(text=fallback_label or label, url=url))
 
         if mode == 2:
             lines += ["", "✅ <b>Условия</b>", "ℹ️ Ссылки собраны в кнопки ниже."]
