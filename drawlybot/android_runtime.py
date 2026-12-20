@@ -191,8 +191,11 @@ def runtime_stats_json():
 
 
 
-def app_create_giveaway(title, winner_count, description="", participation_mode=1, required_channels_json="[]", organizer_id=None):
-    """Create a giveaway from the Android admin dashboard."""
+def app_create_giveaway(title, winner_count, description="", participation_mode=1,
+                        required_channels_json="[]", organizer_id=None,
+                        referral_chats_json="[]", referral_bots_json="[]",
+                        close_year="", close_day_month="", close_time=""):
+    """Create a giveaway, including optional referral links and Moscow auto-close."""
     with _lock:
         instance = _instance
     if instance is None:
@@ -207,40 +210,47 @@ def app_create_giveaway(title, winner_count, description="", participation_mode=
     if len(description) > 1000:
         raise ValueError("Описание не должно превышать 1000 символов")
     try:
-        required_channels = json.loads(str(required_channels_json or "[]"))
+        sponsors = json.loads(str(required_channels_json or "[]"))
+        referral_chats = json.loads(str(referral_chats_json or "[]"))
+        referral_bots = json.loads(str(referral_bots_json or "[]"))
     except (TypeError, ValueError) as exc:
-        raise ValueError("Некорректный список каналов") from exc
+        raise ValueError("Некорректный список ссылок") from exc
     participation_mode = int(participation_mode)
     if participation_mode not in (1, 2):
         raise ValueError("Выбери режим участия 1 или 2")
-    if participation_mode == 2 and not 1 <= len(required_channels) <= 10:
-        raise ValueError("Для второго режима нужно от 1 до 10 каналов")
     if participation_mode == 1:
-        required_channels = []
-    normalized = []
-    for channel in required_channels:
-        item = str(channel).strip()
+        sponsors, referral_chats, referral_bots = [], [], []
+    if len(sponsors) > 10 or len(referral_chats) > 20 or len(referral_bots) > 20:
+        raise ValueError("Превышен лимит ссылок одного из типов")
+    normalized_sponsors = []
+    for link in sponsors:
+        item = str(link).strip()
         if item.startswith("https://t.me/"):
             item = "@" + item.removeprefix("https://t.me/").strip("/").split("/")[0]
         elif item.startswith("t.me/"):
             item = "@" + item.removeprefix("t.me/").strip("/").split("/")[0]
         if not (item.startswith("@") or item.lstrip("-").isdigit()):
-            raise ValueError("Используй публичные ссылки https://t.me/channel или @channel")
-        if item not in normalized:
-            normalized.append(item)
-    for channel in normalized:
+            raise ValueError("Для спонсоров используй публичные ссылки https://t.me/channel или @channel")
+        if item not in normalized_sponsors:
+            normalized_sponsors.append(item)
+    # Only sponsor chats require the bot to be an administrator and allow membership checks.
+    for channel in normalized_sponsors:
         try:
             instance.bot.get_chat(channel)
             bot_member = instance.bot.get_chat_member(channel, instance.bot.get_me().id)
             if bot_member.status not in ("administrator", "creator"):
                 raise ValueError("bot is not an administrator")
         except Exception as exc:
-            raise ValueError("Бот должен быть администратором канала " + channel + ". Добавь его в администраторы и проверь ссылку.") from exc
+            raise ValueError("Бот должен быть администратором спонсорского чата " + channel + ".") from exc
+    referral_chats = [str(x).strip() for x in referral_chats if str(x).strip()]
+    if any(not x.startswith(("https://t.me/", "http://t.me/")) for x in referral_chats):
+        raise ValueError("Реферальные чаты должны быть ссылками https://t.me/...")
+    referral_bots = [str(x).strip() for x in referral_bots if str(x).strip()]
+    if any(not x.startswith("https://t.me/") or "?start=" not in x for x in referral_bots):
+        raise ValueError("Реферальные боты: https://t.me/botname?start=код")
     organizer_id = int(organizer_id) if organizer_id is not None else int(instance.config.developer_id)
     if organizer_id not in instance.config.admin_ids:
         raise ValueError("Организатор должен быть одним из двух администраторов")
-    # Resolve the selected organizer's own Telegram username; never reuse the client's
-    # username for developer-created giveaways (or vice versa).
     organizer_username = (instance.config.developer_username if organizer_id == instance.config.developer_id
                           else instance.config.client_username)
     try:
@@ -248,15 +258,41 @@ def app_create_giveaway(title, winner_count, description="", participation_mode=
         organizer_username = getattr(organizer_chat, "username", None) or organizer_username
     except Exception:
         pass
+    requirements = {
+        "referral_chats": referral_chats,
+        "sponsor_chats": normalized_sponsors,
+        "referral_bots": referral_bots,
+    }
     giveaway_id, token = instance.db.create_giveaway(
-        title, description, winner_count, participation_mode, normalized, organizer_id, organizer_username
+        title, description, winner_count, participation_mode, normalized_sponsors,
+        organizer_id, organizer_username, requirements
     )
+    if any(str(value or "").strip() for value in (close_year, close_day_month, close_time)):
+        try:
+            year_text = str(close_year).strip()
+            day_month_text = str(close_day_month).strip()
+            clock_text = str(close_time).strip()
+            if not (year_text.isdigit() and len(year_text) == 4):
+                raise ValueError
+            local_dt = datetime.strptime(
+                f"{day_month_text}.{year_text} {clock_text}", "%d.%m.%Y %H:%M"
+            ).replace(tzinfo=timezone(timedelta(hours=3)))
+        except ValueError as exc:
+            # Do not leave a half-created giveaway when the optional schedule is malformed.
+            instance.db.delete_unstarted_giveaway(giveaway_id)
+            raise ValueError("Автозакрытие: укажи год, дату ДД.ММ и время ЧЧ:ММ по Москве.") from exc
+        if local_dt.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+            instance.db.delete_unstarted_giveaway(giveaway_id)
+            raise ValueError("Время автозакрытия должно быть в будущем.")
+        utc_value = local_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        if not instance.db.set_scheduled_close(giveaway_id, utc_value):
+            raise ValueError("Не удалось назначить автоматическое закрытие.")
+        instance.queue_schedule_announcement(giveaway_id, utc_value)
     username = instance.bot.get_me().username
     link = f"https://t.me/{username}?start=g_{token}"
     instance.queue_open_announcement(giveaway_id, title, description, winner_count, link)
     instance.db.log(organizer_id, "create_giveaway_android", str(giveaway_id))
     return json.dumps({"id": giveaway_id, "title": title, "link": link}, ensure_ascii=False)
-
 
 def app_giveaways_json():
     with _lock:
