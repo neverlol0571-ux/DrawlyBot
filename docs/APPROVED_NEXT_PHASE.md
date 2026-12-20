@@ -48,7 +48,8 @@ Migration: `20261220223737_drawlybot_web_admin_audit_log.sql`.
 - Does not store initData, bot tokens, device credentials, IP addresses, request bodies or arbitrary client-supplied details.
 - The table has RLS enabled and no direct table grants to API roles. Writes go through a narrowly scoped RPC available only to `service_role`.
 - The Edge Function makes a best-effort audit write. A temporary audit failure does not expose internal errors or break the read-only status response.
-- A secure, role-filtered audit-log reader is not implemented yet; the browser must not query the table directly.
+- A developer-only Edge Function action reads at most 50 recent events through a service-role-only RPC. The RPC records each audit-log view and clamps its result limit to 100. The browser never queries the table directly.
+- Client role is denied by the Edge Function before the audit RPC is called.
 
 ## Acceptance checks
 
