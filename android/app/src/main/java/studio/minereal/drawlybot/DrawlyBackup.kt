@@ -52,9 +52,9 @@ object DrawlyBackup {
         val parent = database.absoluteFile.parentFile ?: throw IllegalArgumentException("Не удалось определить папку базы данных")
         require(parent.exists() || parent.mkdirs()) { "Не удалось создать папку для восстановления" }
         val stamp = System.currentTimeMillis()
-        val plainZip = File(parent, "drawly_restore_plain_\${stamp}.zip")
-        val stagedDatabase = File(parent, "drawly_restore_staged_\${stamp}.sqlite3")
-        val previousDatabase = File(parent, "drawly_restore_previous_\${stamp}.sqlite3")
+        val plainZip = File(parent, "drawly_restore_plain_${stamp}.zip")
+        val stagedDatabase = File(parent, "drawly_restore_staged_${stamp}.sqlite3")
+        val previousDatabase = File(parent, "drawly_restore_previous_${stamp}.sqlite3")
         try {
             input.inputStream().buffered().use { raw ->
                 val header = ByteArray(32)
