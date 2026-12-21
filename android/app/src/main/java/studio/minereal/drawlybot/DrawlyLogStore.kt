@@ -19,7 +19,7 @@ object DrawlyLogStore {
     private fun redact(value: String): String {
         var safe = value
         safe = safe.replace(
-            Regex("(?i)(bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)(\\s*[:=]\\s*|\\s+bearer\\s+)[^\\s,;]+"),
+            Regex("(?i)([\"']?(?:bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)[\"']?\\s*[:=]\\s*[\"']?(?:bearer\\s+)?)[^\"'\\s,;&}]+"),
             "$1=[REDACTED]"
         )
         safe = safe.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [REDACTED]")
