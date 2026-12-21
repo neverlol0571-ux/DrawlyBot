@@ -172,7 +172,7 @@ class LogViewerActivity : Activity() {
     private fun safeLogs(): String {
         var safe = allLogs
         safe = safe.replace(
-            Regex("(?i)(bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)(\\s*[:=]\\s*|\\s+bearer\\s+)[^\\s,;]+"),
+            Regex("(?i)([\"']?(?:bot[_ -]?token|cloud[_ -]?control[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|password|secret)[\"']?\\s*[:=]\\s*[\"']?(?:bearer\\s+)?)[^\"'\\s,;&}]+"),
             "$1=[СКРЫТО]"
         )
         safe = safe.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [СКРЫТО]")
