@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -294,43 +295,43 @@ class MainActivity : ComponentActivity() {
             )
             MaterialTheme(colorScheme = scheme, shapes = shapes) {
                 var token by remember { mutableStateOf(prefs.getString("bot_token", "").orEmpty()) }
-                var developer by remember { mutableStateOf(prefs.getString("developer_id", "").orEmpty()) }
-                var developerUsername by remember { mutableStateOf(prefs.getString("developer_username", "").orEmpty()) }
-                var client by remember { mutableStateOf(prefs.getString("client_id", "").orEmpty()) }
-                var username by remember { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
-                var channel by remember { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
+                var developer by rememberSaveable { mutableStateOf(prefs.getString("developer_id", "").orEmpty()) }
+                var developerUsername by rememberSaveable { mutableStateOf(prefs.getString("developer_username", "").orEmpty()) }
+                var client by rememberSaveable { mutableStateOf(prefs.getString("client_id", "").orEmpty()) }
+                var username by rememberSaveable { mutableStateOf(prefs.getString("client_username", "").orEmpty()) }
+                var channel by rememberSaveable { mutableStateOf(prefs.getString("public_channel", "").orEmpty()) }
                 var cloudKey by remember { mutableStateOf(prefs.getString("cloud_control_key", "").orEmpty()) }
-                var cloudEnabled by remember { mutableStateOf(prefs.getBoolean("cloud_sync_enabled", false)) }
-                var showCompanionPrompt by remember { mutableStateOf(!getSharedPreferences("drawlybot_onboarding", MODE_PRIVATE).getBoolean("companion_prompt_shown", false)) }
+                var cloudEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("cloud_sync_enabled", false)) }
+                var showCompanionPrompt by rememberSaveable { mutableStateOf(!getSharedPreferences("drawlybot_onboarding", MODE_PRIVATE).getBoolean("companion_prompt_shown", false)) }
                 var backupPassword by remember { mutableStateOf("") }
                 SideEffect { backupPasswordForAction = backupPassword }
                 val savedState = getSharedPreferences("drawlybot_state", MODE_PRIVATE)
-                var status by remember { mutableStateOf(savedState.getString("status", "Остановлен") ?: "Остановлен") }
-                var stats by remember { mutableStateOf(savedState.getString("stats", "{}") ?: "{}") }
-                var title by remember { mutableStateOf("") }
-                var description by remember { mutableStateOf("") }
-                var winnerCount by remember { mutableStateOf("1") }
-                var participationMode by remember { mutableIntStateOf(1) }
-                var requiredChannels by remember { mutableStateOf("") }
-                var referralChats by remember { mutableStateOf("") }
-                var referralBots by remember { mutableStateOf("") }
-                var closeYear by remember { mutableStateOf("") }
-                var closeDayMonth by remember { mutableStateOf("") }
-                var closeTime by remember { mutableStateOf("") }
-                var organizerIsDeveloper by remember { mutableStateOf(true) }
-                var scheduleYear by remember { mutableStateOf("") }
-                var scheduleDayMonth by remember { mutableStateOf("") }
-                var scheduleTime by remember { mutableStateOf("") }
-                var scheduleGiveawayId by remember { mutableStateOf("") }
-                var featureGiveawayId by remember { mutableStateOf("") }
-                var confirmationHours by remember { mutableStateOf("48") }
-                var featureDetails by remember { mutableStateOf("") }
-                var appealId by remember { mutableStateOf("") }
-                var appealResolution by remember { mutableStateOf("") }
+                var status by rememberSaveable { mutableStateOf(savedState.getString("status", "Остановлен") ?: "Остановлен") }
+                var stats by rememberSaveable { mutableStateOf(savedState.getString("stats", "{}") ?: "{}") }
+                var title by rememberSaveable { mutableStateOf("") }
+                var description by rememberSaveable { mutableStateOf("") }
+                var winnerCount by rememberSaveable { mutableStateOf("1") }
+                var participationMode by rememberSaveable { mutableIntStateOf(1) }
+                var requiredChannels by rememberSaveable { mutableStateOf("") }
+                var referralChats by rememberSaveable { mutableStateOf("") }
+                var referralBots by rememberSaveable { mutableStateOf("") }
+                var closeYear by rememberSaveable { mutableStateOf("") }
+                var closeDayMonth by rememberSaveable { mutableStateOf("") }
+                var closeTime by rememberSaveable { mutableStateOf("") }
+                var organizerIsDeveloper by rememberSaveable { mutableStateOf(true) }
+                var scheduleYear by rememberSaveable { mutableStateOf("") }
+                var scheduleDayMonth by rememberSaveable { mutableStateOf("") }
+                var scheduleTime by rememberSaveable { mutableStateOf("") }
+                var scheduleGiveawayId by rememberSaveable { mutableStateOf("") }
+                var featureGiveawayId by rememberSaveable { mutableStateOf("") }
+                var confirmationHours by rememberSaveable { mutableStateOf("48") }
+                var featureDetails by rememberSaveable { mutableStateOf("") }
+                var appealId by rememberSaveable { mutableStateOf("") }
+                var appealResolution by rememberSaveable { mutableStateOf("") }
                 var openAppeals by remember { mutableStateOf(listOf<JSONObject>()) }
-                var moderationUsername by remember { mutableStateOf("") }
-                var moderationChannel by remember { mutableStateOf("") }
-                var broadcastText by remember { mutableStateOf("") }
+                var moderationUsername by rememberSaveable { mutableStateOf("") }
+                var moderationChannel by rememberSaveable { mutableStateOf("") }
+                var broadcastText by rememberSaveable { mutableStateOf("") }
                 var attachments by remember { mutableStateOf<List<File>>(emptyList()) }
                 onFilesChanged = { attachments = it }
                 var giveaways by remember { mutableStateOf(listOf<JSONObject>()) }
