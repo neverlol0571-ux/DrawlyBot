@@ -17,6 +17,26 @@ import javax.crypto.spec.SecretKeySpec
 object DrawlyBackup {
     private const val MAGIC = "DRB1"
     private const val ITERATIONS = 210000
+    private const val MAX_DATABASE_BYTES = 4L * 1024 * 1024 * 1024
+    private const val MAX_SETTINGS_BYTES = 32L * 1024 * 1024
+
+    private fun copyBounded(input: InputStream, output: OutputStream, limit: Long, error: String) {
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= limit) { error }
+            output.write(buffer, 0, count)
+        }
+    }
+
+    private fun readBounded(input: InputStream, limit: Long, error: String): ByteArray {
+        val output = ByteArrayOutputStream()
+        copyBounded(input, output, limit, error)
+        return output.toByteArray()
+    }
 
     private fun key(password: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, ITERATIONS, 256)
@@ -51,10 +71,9 @@ object DrawlyBackup {
         require(input.isFile && input.length() > 32) { "Файл резервной копии пуст или повреждён" }
         val parent = database.absoluteFile.parentFile ?: throw IllegalArgumentException("Не удалось определить папку базы данных")
         require(parent.exists() || parent.mkdirs()) { "Не удалось создать папку для восстановления" }
-        val stamp = System.currentTimeMillis()
-        val plainZip = File(parent, "drawly_restore_plain_${stamp}.zip")
-        val stagedDatabase = File(parent, "drawly_restore_staged_${stamp}.sqlite3")
-        val previousDatabase = File(parent, "drawly_restore_previous_${stamp}.sqlite3")
+        val plainZip = File.createTempFile("drawly_restore_plain_", ".zip", parent)
+        val stagedDatabase = File.createTempFile("drawly_restore_staged_", ".sqlite3", parent)
+        val previousDatabase = File.createTempFile("drawly_restore_previous_", ".sqlite3", parent).also { it.delete() }
         try {
             input.inputStream().buffered().use { raw ->
                 val header = ByteArray(32)
@@ -85,13 +104,14 @@ object DrawlyBackup {
                     when (entry.name) {
                         "database.sqlite3" -> {
                             require(!hasDatabase) { "В резервной копии повторяется файл базы данных" }
-                            stagedDatabase.outputStream().buffered().use { zip.copyTo(it) }
+                            stagedDatabase.outputStream().buffered().use {
+                                copyBounded(zip, it, MAX_DATABASE_BYTES, "База данных в резервной копии превышает допустимый размер")
+                            }
                             hasDatabase = stagedDatabase.isFile && stagedDatabase.length() > 0
                         }
                         "settings.json" -> {
                             require(!hasSettings) { "В резервной копии повторяется файл настроек" }
-                            val bytes = zip.readBytes()
-                            require(bytes.size <= 32 * 1024 * 1024) { "Файл настроек в бэкапе слишком большой" }
+                            val bytes = readBounded(zip, MAX_SETTINGS_BYTES, "Файл настроек в бэкапе слишком большой")
                             val json = JSONObject(bytes.toString(Charsets.UTF_8))
                             val values = linkedMapOf<String, String>()
                             val keys = json.keys()
