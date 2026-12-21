@@ -49,7 +49,12 @@ object DrawlyBackup {
 
     fun decrypt(input: File, database: File, password: String): Map<String, String> {
         require(input.isFile && input.length() > 32) { "Файл резервной копии пуст или повреждён" }
-        val plainZip = File(input.parentFile, "drawly_restore_plain_\${System.currentTimeMillis()}.zip")
+        val parent = database.absoluteFile.parentFile ?: throw IllegalArgumentException("Не удалось определить папку базы данных")
+        require(parent.exists() || parent.mkdirs()) { "Не удалось создать папку для восстановления" }
+        val stamp = System.currentTimeMillis()
+        val plainZip = File(parent, "drawly_restore_plain_\${stamp}.zip")
+        val stagedDatabase = File(parent, "drawly_restore_staged_\${stamp}.sqlite3")
+        val previousDatabase = File(parent, "drawly_restore_previous_\${stamp}.sqlite3")
         try {
             input.inputStream().buffered().use { raw ->
                 val header = ByteArray(32)
@@ -66,7 +71,6 @@ object DrawlyBackup {
                 val iv = header.copyOfRange(20, 32)
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key(password, salt), "AES"), GCMParameterSpec(128, iv))
-                // Drain the complete cipher stream so AES-GCM authentication is always verified.
                 CipherInputStream(raw, cipher).use { decrypted ->
                     plainZip.outputStream().buffered().use { decrypted.copyTo(it) }
                 }
@@ -80,10 +84,12 @@ object DrawlyBackup {
                     val entry = zip.nextEntry ?: break
                     when (entry.name) {
                         "database.sqlite3" -> {
-                            database.outputStream().buffered().use { zip.copyTo(it) }
-                            hasDatabase = database.isFile && database.length() > 0
+                            require(!hasDatabase) { "В резервной копии повторяется файл базы данных" }
+                            stagedDatabase.outputStream().buffered().use { zip.copyTo(it) }
+                            hasDatabase = stagedDatabase.isFile && stagedDatabase.length() > 0
                         }
                         "settings.json" -> {
+                            require(!hasSettings) { "В резервной копии повторяется файл настроек" }
                             val bytes = zip.readBytes()
                             require(bytes.size <= 32 * 1024 * 1024) { "Файл настроек в бэкапе слишком большой" }
                             val json = JSONObject(bytes.toString(Charsets.UTF_8))
@@ -101,11 +107,25 @@ object DrawlyBackup {
                     zip.closeEntry()
                 }
             }
-            require(hasDatabase || hasSettings) { "В резервной копии нет распознаваемых данных" }
-            require(!hasDatabase || database.length() > 0) { "База данных в резервной копии повреждена" }
+            require(hasDatabase && stagedDatabase.isFile && stagedDatabase.length() > 0) {
+                "В резервной копии нет полноценной базы данных"
+            }
+            require(hasSettings) { "В резервной копии отсутствуют настройки" }
+
+            // Keep the live database untouched until decryption and archive validation succeed.
+            if (database.exists()) {
+                require(database.renameTo(previousDatabase)) { "Не удалось временно сохранить текущую базу данных" }
+            }
+            if (!stagedDatabase.renameTo(database)) {
+                if (previousDatabase.exists()) previousDatabase.renameTo(database)
+                throw IOException("Не удалось установить восстановленную базу данных")
+            }
+            previousDatabase.delete()
             return settings
         } finally {
             plainZip.delete()
+            stagedDatabase.delete()
+            if (previousDatabase.exists() && !database.exists()) previousDatabase.renameTo(database)
         }
     }
 }
