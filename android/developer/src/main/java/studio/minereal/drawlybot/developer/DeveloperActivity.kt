@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +41,7 @@ private fun safeDisplay(raw: String, limit: Int = 160): String {
 
 class DeveloperActivity : ComponentActivity() {
     private val io = Executors.newSingleThreadExecutor()
+    @Volatile private var activeConnection: HttpURLConnection? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,12 +96,23 @@ class DeveloperActivity : ComponentActivity() {
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
                 }
+                activeConnection = connection
                 try {
                     val body = JSONObject().put("action", "status").put("payload", JSONObject()).toString()
                     connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                     val statusCode = connection.responseCode
                     val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-                    val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val responseText = stream?.bufferedReader()?.use { reader ->
+                        buildString {
+                            val buffer = CharArray(8_192)
+                            while (true) {
+                                val count = reader.read(buffer)
+                                if (count < 0) break
+                                require(length + count <= 1_048_576) { "Ответ облака слишком большой." }
+                                append(buffer, 0, count)
+                            }
+                        }
+                    }.orEmpty()
                     check(statusCode in 200..299) {
                         if (statusCode == 401) "Ключ не принят сервером." else "Ошибка облака: HTTP $statusCode"
                     }
@@ -128,15 +141,20 @@ class DeveloperActivity : ComponentActivity() {
                         devices = devices
                     )
                 } finally {
+                    if (activeConnection === connection) activeConnection = null
                     connection.disconnect()
                 }
             }
-            runOnUiThread { callback(result) }
+            if (!isFinishing && !isDestroyed) runOnUiThread {
+                if (!isFinishing && !isDestroyed) callback(result)
+            }
         }
     }
 
     override fun onDestroy() {
-        io.shutdown()
+        activeConnection?.disconnect()
+        activeConnection = null
+        io.shutdownNow()
         super.onDestroy()
     }
 }
@@ -157,8 +175,8 @@ private fun DeveloperConsole(
     onLoadStatus: (String, (Result<CloudStatus>) -> Unit) -> Unit
 ) {
     var key by remember { mutableStateOf(initialKey) }
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Подключи облако, чтобы увидеть свои устройства.") }
+    var loading by rememberSaveable { mutableStateOf(false) }
+    var message by rememberSaveable { mutableStateOf("Подключи облако, чтобы увидеть свои устройства.") }
     var status by remember { mutableStateOf<CloudStatus?>(null) }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B12)) {
