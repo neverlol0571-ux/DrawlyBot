@@ -38,6 +38,21 @@ object DrawlyBackup {
         return output.toByteArray()
     }
 
+    private fun hasSqliteHeader(file: File): Boolean {
+        if (!file.isFile || file.length() < 16) return false
+        val expected = byteArrayOf(83, 81, 76, 105, 116, 101, 32, 102, 111, 114, 109, 97, 116, 32, 51, 0)
+        return file.inputStream().use { input ->
+            val actual = ByteArray(expected.size)
+            var offset = 0
+            while (offset < actual.size) {
+                val count = input.read(actual, offset, actual.size - offset)
+                if (count < 0) return@use false
+                offset += count
+            }
+            actual.contentEquals(expected)
+        }
+    }
+
     private fun key(password: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, ITERATIONS, 256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
@@ -151,6 +166,9 @@ object DrawlyBackup {
             }
             require((hasDatabase && stagedDatabase.isFile && stagedDatabase.length() > 0) || hasSettings) {
                 "В резервной копии нет распознаваемых данных"
+            }
+            require(!hasDatabase || hasSqliteHeader(stagedDatabase)) {
+                "Файл базы данных в резервной копии повреждён или имеет неизвестный формат"
             }
 
             // Keep the live database untouched until decryption and archive validation succeed.
