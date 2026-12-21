@@ -24,7 +24,7 @@ object DrawlyLogStore {
         )
         safe = safe.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [REDACTED]")
         safe = safe.replace(Regex("\\b[0-9]{6,12}:[A-Za-z0-9_-]{20,}\\b"), "[TELEGRAM_TOKEN_REDACTED]")
-        safe = safe.replace(Regex("(?i)([?&](?:token|key|secret|password|auth)=)[^&\\s]+"), "$1[REDACTED]")
+        safe = safe.replace(Regex("(?i)([?&](?:bot[_-]?token|cloud[_-]?control[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|key|secret|password|auth)=)[^&\\s]+"), "$1[REDACTED]")
         return safe
     }
 
