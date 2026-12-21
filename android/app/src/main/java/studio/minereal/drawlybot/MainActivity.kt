@@ -254,6 +254,18 @@ class MainActivity : ComponentActivity() {
         return count
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            DrawlyLogStore.append(this, "Android сообщает о снижении доступной памяти (уровень $level)")
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        DrawlyLogStore.append(this, "Android сообщил о критически низком объёме памяти")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(13, 11, 23)
