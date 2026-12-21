@@ -177,7 +177,7 @@ class LogViewerActivity : Activity() {
         )
         safe = safe.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [СКРЫТО]")
         safe = safe.replace(Regex("\\b[0-9]{6,12}:[A-Za-z0-9_-]{20,}\\b"), "[TELEGRAM_TOKEN СКРЫТ]")
-        safe = safe.replace(Regex("(?i)([?&](?:token|key|secret|password|auth)=)[^&\\s]+"), "$1[СКРЫТО]")
+        safe = safe.replace(Regex("(?i)([?&](?:bot[_-]?token|cloud[_-]?control[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|key|secret|password|auth)=)[^&\\s]+"), "$1[СКРЫТО]")
         return safe.ifBlank { "Журнал пуст." }
     }
     private fun copyLogs() {
