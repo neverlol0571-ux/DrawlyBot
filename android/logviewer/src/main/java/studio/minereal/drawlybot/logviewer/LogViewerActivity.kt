@@ -252,7 +252,7 @@ class LogViewerActivity : Activity() {
             }
         }
         output.text = when {
-            query.isBlank() -> allLogs
+            query.isBlank() -> lines.joinToString("\n")
             matches.isEmpty() -> "Совпадений не найдено."
             else -> matches.joinToString("\n")
         }
