@@ -35,6 +35,7 @@ import com.chaquo.python.Python
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -106,6 +107,25 @@ class MainActivity : ComponentActivity() {
         throw IllegalStateException("Не удалось безопасно остановить бота и облачную синхронизацию. База не изменена.")
     }
 
+    private fun copyBackupBounded(source: InputStream, destination: File) {
+        destination.outputStream().buffered().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val count = source.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= MAX_BACKUP_ARCHIVE_BYTES) {
+                    "Файл резервной копии превышает допустимый размер"
+                }
+                output.write(buffer, 0, count)
+            }
+        }
+        require(destination.isFile && destination.length() > 16) {
+            "Файл резервной копии пуст или повреждён"
+        }
+    }
+
     private fun importDatabaseBackup(source: Uri, password: String) {
         Thread({
             val encrypted = File(cacheDir, "drawlybot_restore.drb")
@@ -114,7 +134,7 @@ class MainActivity : ComponentActivity() {
             database.delete()
             try {
                 require(password.length >= 10) { "Введи пароль резервной копии (минимум 10 символов)" }
-                contentResolver.openInputStream(source)?.use { input -> encrypted.outputStream().use { input.copyTo(it) } }
+                contentResolver.openInputStream(source)?.use { input -> copyBackupBounded(input, encrypted) }
                     ?: throw IllegalStateException("Не удалось прочитать резервную копию")
                 val restored = DrawlyBackup.decrypt(encrypted, database, password)
                 val databaseRestored = database.isFile && database.length() > 0
@@ -805,5 +825,8 @@ class MainActivity : ComponentActivity() {
                 Text(label, style = MaterialTheme.typography.labelSmall)
             }
         }
+    companion object {
+        private const val MAX_BACKUP_ARCHIVE_BYTES = 4L * 1024 * 1024 * 1024 + 64L * 1024 * 1024
+    }
     }
 }
