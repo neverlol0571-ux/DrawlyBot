@@ -27,6 +27,7 @@ class LogViewerActivity : Activity() {
     private lateinit var copyAll: Button
     private lateinit var shareLogs: Button
     private lateinit var saveLogs: Button
+    private lateinit var logScroll: ScrollView
 
     private fun panel(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
         GradientDrawable().apply {
@@ -127,7 +128,7 @@ class LogViewerActivity : Activity() {
             setPadding(dp(15), dp(15), dp(15), dp(15))
             text = "Подключаем журнал…"
         }
-        val scroll = ScrollView(this).apply {
+        logScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             setPadding(0, dp(12), 0, 0)
@@ -137,7 +138,7 @@ class LogViewerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = panel(Color.rgb(27, 23, 42), dp(19).toFloat(), Color.rgb(67, 55, 91))
             setPadding(dp(1), dp(1), dp(1), dp(1))
-            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(logScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         root.addView(header)
         root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(5) })
@@ -146,6 +147,8 @@ class LogViewerActivity : Activity() {
         root.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
         root.addView(logCard, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        search.setText(savedInstanceState?.getString(STATE_SEARCH).orEmpty())
+        logScroll.post { logScroll.scrollTo(0, savedInstanceState?.getInt(STATE_SCROLL_Y) ?: 0) }
         loadLogs()
     }
 
@@ -223,7 +226,17 @@ class LogViewerActivity : Activity() {
         refresh.text = "Загружаю…"
         try {
             val uri = Uri.parse("content://studio.minereal.drawlybot.logs/diagnostics")
-            val logs = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            val logs = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                buildString {
+                    val buffer = CharArray(8_192)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(length + count <= MAX_LOG_CHARS) { "Журнал слишком большой для безопасной загрузки. Сохрани его из основного приложения или очисти старые записи." }
+                        append(buffer, 0, count)
+                    }
+                }
+            }
             allLogs = logs?.ifBlank { "Пока нет записей. Запусти основное приложение и повтори." }
                 ?: "Основное приложение не найдено или версия не установлена. Установи DrawlyBot с тем же сертификатом подписи."
             applyFilter()
@@ -258,9 +271,18 @@ class LogViewerActivity : Activity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_SEARCH, if (::search.isInitialized) search.text.toString() else "")
+        outState.putInt(STATE_SCROLL_Y, if (::logScroll.isInitialized) logScroll.scrollY else 0)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onResume() { super.onResume(); if (::output.isInitialized) loadLogs() }
 
     companion object {
         private const val REQUEST_SAVE_LOGS = 4107
+        private const val STATE_SEARCH = "log_search"
+        private const val STATE_SCROLL_Y = "log_scroll_y"
+        private const val MAX_LOG_CHARS = 8 * 1024 * 1024
     }
 }
