@@ -76,7 +76,26 @@ object DrawlyBackup {
         val previousDatabase = File.createTempFile("drawly_restore_previous_", ".sqlite3", parent).also { it.delete() }
         try {
             input.inputStream().buffered().use { raw ->
+                val prefix = ByteArray(16)
+                var prefixSize = 0
+                while (prefixSize < prefix.size) {
+                    val read = raw.read(prefix, prefixSize, prefix.size - prefixSize)
+                    if (read < 0) break
+                    prefixSize += read
+                }
+                val sqliteHeader = "SQLite format 3\\u0000".toByteArray(Charsets.US_ASCII)
+                if (prefixSize == sqliteHeader.size && prefix.contentEquals(sqliteHeader)) {
+                    stagedDatabase.outputStream().buffered().use { output ->
+                        output.write(prefix)
+                        copyBounded(raw, output, MAX_DATABASE_BYTES - prefix.size, "Старая база данных превышает допустимый размер")
+                    }
+                    hasLegacySqlite = true
+                    hasDatabase = stagedDatabase.length() > 0
+                    return@use
+                }
                 val header = ByteArray(32)
+                prefix.copyInto(header, 0, 0, prefixSize)
+                var offset = prefixSize
                 var offset = 0
                 while (offset < header.size) {
                     val read = raw.read(header, offset, header.size - offset)
@@ -97,6 +116,7 @@ object DrawlyBackup {
 
             var settings: Map<String, String> = emptyMap()
             var hasDatabase = false
+            var hasLegacySqlite = false
             var hasSettings = false
             ZipInputStream(plainZip.inputStream().buffered()).use { zip ->
                 while (true) {
@@ -127,20 +147,21 @@ object DrawlyBackup {
                     zip.closeEntry()
                 }
             }
-            require(hasDatabase && stagedDatabase.isFile && stagedDatabase.length() > 0) {
-                "В резервной копии нет полноценной базы данных"
+            require((hasDatabase && stagedDatabase.isFile && stagedDatabase.length() > 0) || hasSettings) {
+                "В резервной копии нет распознаваемых данных"
             }
-            require(hasSettings) { "В резервной копии отсутствуют настройки" }
 
             // Keep the live database untouched until decryption and archive validation succeed.
-            if (database.exists()) {
-                require(database.renameTo(previousDatabase)) { "Не удалось временно сохранить текущую базу данных" }
+            if (hasDatabase) {
+                if (database.exists()) {
+                    require(database.renameTo(previousDatabase)) { "Не удалось временно сохранить текущую базу данных" }
+                }
+                if (!stagedDatabase.renameTo(database)) {
+                    if (previousDatabase.exists()) previousDatabase.renameTo(database)
+                    throw IOException("Не удалось установить восстановленную базу данных")
+                }
+                previousDatabase.delete()
             }
-            if (!stagedDatabase.renameTo(database)) {
-                if (previousDatabase.exists()) previousDatabase.renameTo(database)
-                throw IOException("Не удалось установить восстановленную базу данных")
-            }
-            previousDatabase.delete()
             return settings
         } finally {
             plainZip.delete()
