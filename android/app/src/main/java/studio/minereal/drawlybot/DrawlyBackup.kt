@@ -68,12 +68,15 @@ object DrawlyBackup {
     }
 
     fun decrypt(input: File, database: File, password: String): Map<String, String> {
-        require(input.isFile && input.length() > 32) { "Файл резервной копии пуст или повреждён" }
+        require(input.isFile && input.length() > 16) { "Файл резервной копии пуст или повреждён" }
         val parent = database.absoluteFile.parentFile ?: throw IllegalArgumentException("Не удалось определить папку базы данных")
         require(parent.exists() || parent.mkdirs()) { "Не удалось создать папку для восстановления" }
         val plainZip = File.createTempFile("drawly_restore_plain_", ".zip", parent)
         val stagedDatabase = File.createTempFile("drawly_restore_staged_", ".sqlite3", parent)
         val previousDatabase = File.createTempFile("drawly_restore_previous_", ".sqlite3", parent).also { it.delete() }
+        var hasDatabase = false
+        var hasSettings = false
+        var settings: Map<String, String> = emptyMap()
         try {
             input.inputStream().buffered().use { raw ->
                 val prefix = ByteArray(16)
@@ -83,68 +86,67 @@ object DrawlyBackup {
                     if (read < 0) break
                     prefixSize += read
                 }
-                val sqliteHeader = "SQLite format 3\\u0000".toByteArray(Charsets.US_ASCII)
+                val sqliteHeader = byteArrayOf(
+                    83, 81, 76, 105, 116, 101, 32, 102, 111, 114, 109, 97, 116, 32, 51, 0
+                )
                 if (prefixSize == sqliteHeader.size && prefix.contentEquals(sqliteHeader)) {
+                    // Legacy exports were plain SQLite database files without a DRB container.
                     stagedDatabase.outputStream().buffered().use { output ->
                         output.write(prefix)
                         copyBounded(raw, output, MAX_DATABASE_BYTES - prefix.size, "Старая база данных превышает допустимый размер")
                     }
-                    hasLegacySqlite = true
-                    hasDatabase = stagedDatabase.length() > 0
-                    return@use
-                }
-                val header = ByteArray(32)
-                prefix.copyInto(header, 0, 0, prefixSize)
-                var offset = prefixSize
-                var offset = 0
-                while (offset < header.size) {
-                    val read = raw.read(header, offset, header.size - offset)
-                    require(read > 0) { "Файл резервной копии обрезан" }
-                    offset += read
-                }
-                require(String(header.copyOfRange(0, 4), Charsets.US_ASCII) == MAGIC) {
-                    "Файл не является резервной копией DrawlyBot"
-                }
-                val salt = header.copyOfRange(4, 20)
-                val iv = header.copyOfRange(20, 32)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key(password, salt), "AES"), GCMParameterSpec(128, iv))
-                CipherInputStream(raw, cipher).use { decrypted ->
-                    plainZip.outputStream().buffered().use { decrypted.copyTo(it) }
+                    hasDatabase = stagedDatabase.isFile && stagedDatabase.length() > 0
+                } else {
+                    val header = ByteArray(32)
+                    prefix.copyInto(header, 0, 0, prefixSize)
+                    var offset = prefixSize
+                    while (offset < header.size) {
+                        val read = raw.read(header, offset, header.size - offset)
+                        require(read > 0) { "Файл резервной копии обрезан" }
+                        offset += read
+                    }
+                    require(String(header.copyOfRange(0, 4), Charsets.US_ASCII) == MAGIC) {
+                        "Файл не является резервной копией DrawlyBot"
+                    }
+                    val salt = header.copyOfRange(4, 20)
+                    val iv = header.copyOfRange(20, 32)
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key(password, salt), "AES"), GCMParameterSpec(128, iv))
+                    CipherInputStream(raw, cipher).use { decrypted ->
+                        plainZip.outputStream().buffered().use { decrypted.copyTo(it) }
+                    }
                 }
             }
 
-            var settings: Map<String, String> = emptyMap()
-            var hasDatabase = false
-            var hasLegacySqlite = false
-            var hasSettings = false
-            ZipInputStream(plainZip.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    when (entry.name) {
-                        "database.sqlite3" -> {
-                            require(!hasDatabase) { "В резервной копии повторяется файл базы данных" }
-                            stagedDatabase.outputStream().buffered().use {
-                                copyBounded(zip, it, MAX_DATABASE_BYTES, "База данных в резервной копии превышает допустимый размер")
+            if (!hasDatabase) {
+                ZipInputStream(plainZip.inputStream().buffered()).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        when (entry.name) {
+                            "database.sqlite3" -> {
+                                require(!hasDatabase) { "В резервной копии повторяется файл базы данных" }
+                                stagedDatabase.outputStream().buffered().use {
+                                    copyBounded(zip, it, MAX_DATABASE_BYTES, "База данных в резервной копии превышает допустимый размер")
+                                }
+                                hasDatabase = stagedDatabase.isFile && stagedDatabase.length() > 0
                             }
-                            hasDatabase = stagedDatabase.isFile && stagedDatabase.length() > 0
-                        }
-                        "settings.json" -> {
-                            require(!hasSettings) { "В резервной копии повторяется файл настроек" }
-                            val bytes = readBounded(zip, MAX_SETTINGS_BYTES, "Файл настроек в бэкапе слишком большой")
-                            val json = JSONObject(bytes.toString(Charsets.UTF_8))
-                            val values = linkedMapOf<String, String>()
-                            val keys = json.keys()
-                            while (keys.hasNext()) {
-                                val name = keys.next()
-                                val value = json.opt(name)
-                                if (value is String && value.isNotBlank()) values[name] = value
+                            "settings.json" -> {
+                                require(!hasSettings) { "В резервной копии повторяется файл настроек" }
+                                val bytes = readBounded(zip, MAX_SETTINGS_BYTES, "Файл настроек в бэкапе слишком большой")
+                                val json = JSONObject(bytes.toString(Charsets.UTF_8))
+                                val values = linkedMapOf<String, String>()
+                                val keys = json.keys()
+                                while (keys.hasNext()) {
+                                    val name = keys.next()
+                                    val value = json.opt(name)
+                                    if (value is String && value.isNotBlank()) values[name] = value
+                                }
+                                settings = values
+                                hasSettings = true
                             }
-                            settings = values
-                            hasSettings = true
                         }
+                        zip.closeEntry()
                     }
-                    zip.closeEntry()
                 }
             }
             require((hasDatabase && stagedDatabase.isFile && stagedDatabase.length() > 0) || hasSettings) {
