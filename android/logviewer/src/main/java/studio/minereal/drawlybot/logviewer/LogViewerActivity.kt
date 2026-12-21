@@ -17,6 +17,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class LogViewerActivity : Activity() {
     private lateinit var output: TextView
@@ -28,6 +32,9 @@ class LogViewerActivity : Activity() {
     private lateinit var shareLogs: Button
     private lateinit var saveLogs: Button
     private lateinit var logScroll: ScrollView
+    private val logExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val loadGeneration = AtomicInteger(0)
 
     private fun panel(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
         GradientDrawable().apply {
@@ -222,31 +229,42 @@ class LogViewerActivity : Activity() {
     }
 
     private fun loadLogs() {
+        val generation = loadGeneration.incrementAndGet()
         refresh.isEnabled = false
         refresh.text = "Загружаю…"
-        try {
-            val uri = Uri.parse("content://studio.minereal.drawlybot.logs/diagnostics")
-            val logs = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                buildString {
-                    val buffer = CharArray(8_192)
-                    while (true) {
-                        val count = reader.read(buffer)
-                        if (count < 0) break
-                        require(length + count <= MAX_LOG_CHARS) { "Журнал слишком большой для безопасной загрузки. Сохрани его из основного приложения или очисти старые записи." }
-                        append(buffer, 0, count)
+        logExecutor.execute {
+            val result = try {
+                val uri = Uri.parse("content://studio.minereal.drawlybot.logs/diagnostics")
+                val logs = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                    buildString {
+                        val buffer = CharArray(8_192)
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            require(length + count <= MAX_LOG_CHARS) { "Журнал слишком большой для безопасной загрузки. Сохрани его из основного приложения или очисти старые записи." }
+                            append(buffer, 0, count)
+                        }
                     }
                 }
+                logs?.ifBlank { "Пока нет записей. Запусти основное приложение и повтори." }
+                    ?: "Основное приложение не найдено или версия не установлена. Установи DrawlyBot с тем же сертификатом подписи."
+            } catch (e: Exception) {
+                "Не удалось получить журнал: ${e.message}\\n\\nПроверь, что основное приложение установлено и версия подписана тем же сертификатом."
             }
-            allLogs = logs?.ifBlank { "Пока нет записей. Запусти основное приложение и повтори." }
-                ?: "Основное приложение не найдено или версия не установлена. Установи DrawlyBot с тем же сертификатом подписи."
-            applyFilter()
-        } catch (e: Exception) {
-            allLogs = "Не удалось получить журнал: ${e.message}\n\nПроверь, что основное приложение установлено и версия подписана тем же сертификатом."
-            applyFilter()
-        } finally {
-            refresh.isEnabled = true
-            refresh.text = "↻   Обновить журнал"
+            mainHandler.post {
+                if (generation != loadGeneration.get() || isFinishing || isDestroyed) return@post
+                allLogs = result
+                applyFilter()
+                refresh.isEnabled = true
+                refresh.text = "↻   Обновить журнал"
+            }
         }
+    }
+
+    override fun onDestroy() {
+        loadGeneration.incrementAndGet()
+        logExecutor.shutdownNow()
+        super.onDestroy()
     }
 
 
