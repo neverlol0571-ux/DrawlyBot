@@ -240,7 +240,8 @@ class LogViewerActivity : Activity() {
     private fun applyFilter() {
         if (!::output.isInitialized) return
         val query = if (::search.isInitialized) search.text.toString().trim() else ""
-        val lines = allLogs.lineSequence().toList()
+        // Never render raw diagnostics: redact before filtering and displaying.
+        val lines = safeLogs().lineSequence().toList()
         val matches = if (query.isBlank()) lines else lines.filter { it.contains(query, ignoreCase = true) }
         if (::resultCount.isInitialized) {
             val total = lines.size
